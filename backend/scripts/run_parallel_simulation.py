@@ -1145,6 +1145,17 @@ def create_model(config: Dict[str, Any], use_boost: bool = False):
     # 设置 camel-ai 所需的环境变量
     llm_provider = os.environ.get("LLM_PROVIDER", "openai").lower()
     model_platform = ModelPlatformType.OPENAI
+    model_config_dict = None
+    model_timeout = None
+
+    if llm_provider == "local":
+        # 桌面版隨附的 Ollama：不需要金鑰（SDK 仍要求非空），預設綁 127.0.0.1。
+        # Qwen3 預設先思考，代理人每次發文都多花數百 token，用 reasoning_effort=none 關掉
+        # （見 app/services/graphiti_factory._disable_local_reasoning 的實測數據）。
+        llm_api_key = llm_api_key or "local"
+        llm_base_url = llm_base_url or os.environ.get("LOCAL_LLM_BASE_URL", "http://127.0.0.1:11434/v1")
+        model_config_dict = {"reasoning_effort": "none"}
+        model_timeout = float(os.environ.get("LOCAL_LLM_TIMEOUT_SECONDS", "900"))
 
     if llm_provider == "anthropic":
         if llm_api_key:
@@ -1170,6 +1181,8 @@ def create_model(config: Dict[str, Any], use_boost: bool = False):
     return ModelFactory.create(
         model_platform=model_platform,
         model_type=llm_model,
+        model_config_dict=model_config_dict,
+        timeout=model_timeout,
     )
 
 

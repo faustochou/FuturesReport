@@ -10,11 +10,8 @@ from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Callable
 from dataclasses import dataclass
 
-from falkordb.asyncio import FalkorDB
-from graphiti_core.driver.falkordb_driver import FalkorDriver
 from graphiti_core.nodes import EpisodeType
 from graphiti_core.utils.bulk_utils import RawEpisode
-from redis.exceptions import ConnectionError as RedisConnectionError, TimeoutError as RedisTimeoutError
 
 from ..models.task import TaskManager, TaskStatus
 from ..utils.zep_paging import fetch_nodes_and_edges
@@ -29,11 +26,8 @@ from .graphiti_factory import (
     redact_secrets,
     UnsupportedProviderError,
     EmbeddingMismatchError,
-    DEFAULT_FALKORDB_HOST,
-    DEFAULT_FALKORDB_PORT,
-    FALKORDB_SOCKET_CONNECT_TIMEOUT,
-    FALKORDB_SOCKET_TIMEOUT,
 )
+from .graph_store import GRAPH_CONNECTION_ERRORS, delete_graph as _delete_graph
 from .graphiti_ontology import convert_ontology
 
 logger = get_logger('futuresreport.graph_builder')
@@ -254,7 +248,7 @@ class GraphBuilderService:
             graphiti = build_graphiti(self.user_llm_config, graph_id)
         except UnsupportedProviderError:
             raise
-        except (RedisConnectionError, RedisTimeoutError) as e:
+        except GRAPH_CONNECTION_ERRORS as e:
             raise RuntimeError(t('api.falkordbConnectionError', detail=redact_secrets(str(e)))) from e
 
         episode_uuids = []
@@ -266,7 +260,7 @@ class GraphBuilderService:
             except Exception as e:
                 # 已确认冪等（见上方模块级注释），这里只防御真正的连线类例外；
                 # 真正的连线问题也会在下面的 add_episode 调用中作为
-                # RedisConnectionError 浮现并中断整个建图流程，这里不需要重复处理，
+                # 连线例外（GRAPH_CONNECTION_ERRORS）浮现并中断整个建图流程，这里不需要重复处理，
                 # 记 debug 日志即可，不影响本次建图继续往下走。
                 logger.debug(f"build_indices_and_constraints failed (non-fatal, continuing): {redact_secrets(str(e))}")
 
@@ -297,7 +291,7 @@ class GraphBuilderService:
                             timeout=GRAPH_BULK_BATCH_TIMEOUT,
                         )
                         episode_uuids.extend(ep.uuid for ep in result.episodes)
-                    except (RedisConnectionError, RedisTimeoutError):
+                    except GRAPH_CONNECTION_ERRORS:
                         raise
                     except Exception as e:
                         detail = redact_secrets(str(e)) or e.__class__.__name__
@@ -322,7 +316,7 @@ class GraphBuilderService:
 
         try:
             asyncio.run(_add_all())
-        except (RedisConnectionError, RedisTimeoutError) as e:
+        except GRAPH_CONNECTION_ERRORS as e:
             raise RuntimeError(t('api.falkordbConnectionError', detail=redact_secrets(str(e)))) from e
 
         return episode_uuids
@@ -424,7 +418,7 @@ class GraphBuilderService:
 
 
 def delete_graph_by_id(graph_id: str) -> None:
-    """删除图谱：清除 FalkorDB 中该图谱的所有节点/边/episode。
+    """删除图谱：清除该图谱的所有节点/边/episode（FalkorDB 或桌面版 Neo4j，见 graph_store）。
 
     刻意不透过 build_graphiti()（不组装 LLM/embedder）——删除是纯 FalkorDB
     结构性操作，不应该因为使用者的 LLM key 失效/额度用尽而被挡住：这会造成
@@ -440,22 +434,4 @@ def delete_graph_by_id(graph_id: str) -> None:
     這裡改用 group_id 本身當 database 名稱，就不再需要 WHERE group_id 篩選，
     直接清空這個 database 底下的所有節點即可。
     """
-    falkor_client = FalkorDB(
-        host=os.environ.get("FALKORDB_HOST", DEFAULT_FALKORDB_HOST),
-        port=int(os.environ.get("FALKORDB_PORT", str(DEFAULT_FALKORDB_PORT))),
-        password=os.environ.get("FALKORDB_PASSWORD") or None,
-        socket_connect_timeout=FALKORDB_SOCKET_CONNECT_TIMEOUT,
-        socket_timeout=FALKORDB_SOCKET_TIMEOUT,
-    )
-    driver = FalkorDriver(
-        falkor_db=falkor_client,
-        database=graph_id,
-    )
-
-    async def _clear():
-        try:
-            await driver.execute_query("MATCH (n) DETACH DELETE n")
-        finally:
-            await driver.close()
-
-    asyncio.run(_clear())
+    _delete_graph(graph_id)

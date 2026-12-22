@@ -27,8 +27,12 @@ _PER_DAY_QUOTA_PATTERN = re.compile(r'"quotaId"\s*:\s*"[^"]*PerDay[^"]*"')
 # Providers not listed here (e.g. nvidia) may reject the parameter,
 # so we skip it and rely on prompt instructions + post-processing instead.
 _JSON_MODE_PROVIDERS = frozenset({
-    "openai", "qwen", "deepseek", "kimi", "glm", "minimax", "mistral", "gemini",
+    "openai", "qwen", "deepseek", "kimi", "glm", "minimax", "mistral", "gemini", "local",
 })
+
+# 桌面版隨附的 Ollama（見 graphiti_factory.LOCAL_PROVIDER）：不需要金鑰，預設綁 127.0.0.1。
+_LOCAL_PROVIDER = "local"
+_DEFAULT_LOCAL_BASE_URL = "http://127.0.0.1:11434/v1"
 
 # Newer model generations reject parameters the older chat models accepted:
 #  - OpenAI GPT-5.x / GPT-6 / o-series: no `temperature` (reasoning models), and
@@ -56,16 +60,21 @@ class LLMClient:
         self.api_key = api_key or Config.LLM_API_KEY
         self.base_url = base_url or Config.LLM_BASE_URL
         self.model = model or Config.LLM_MODEL_NAME
-        
+        is_local = self.provider == _LOCAL_PROVIDER
+        if is_local:
+            self.api_key = self.api_key or _LOCAL_PROVIDER  # Ollama 不驗金鑰，但 SDK 要求非空
+            self.base_url = base_url or os.environ.get("LOCAL_LLM_BASE_URL", _DEFAULT_LOCAL_BASE_URL)
+
         if not self.api_key:
             raise ValueError("LLM_API_KEY 未配置")
         
         self.client = None
         if self.provider != "anthropic":
-            self.client = OpenAI(
-                api_key=self.api_key,
-                base_url=self.base_url
-            )
+            client_kwargs = {"api_key": self.api_key, "base_url": self.base_url}
+            if is_local:
+                # 報告章節在一般顯示卡上可能要好幾分鐘才生成完
+                client_kwargs["timeout"] = int(os.environ.get("LOCAL_LLM_TIMEOUT_SECONDS", "900"))
+            self.client = OpenAI(**client_kwargs)
     
     def chat(
         self,
@@ -104,6 +113,10 @@ class LLMClient:
             kwargs.pop("temperature")
             kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
             kwargs["reasoning_effort"] = "low"
+        if self.provider == _LOCAL_PROVIDER:
+            # Ollama 上的 Qwen3 預設先思考，會把 max_tokens 預算耗在看不到的思考上
+            # （見 graphiti_factory._disable_local_reasoning 的實測數據）
+            kwargs["reasoning_effort"] = "none"
         
         if response_format:
             kwargs["response_format"] = response_format

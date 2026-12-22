@@ -32,13 +32,11 @@ os.environ.setdefault("GRAPHITI_TELEMETRY_ENABLED", "false")
 
 from pydantic import BaseModel
 
-from falkordb.asyncio import FalkorDB
 from google import genai
 from google.genai import types as genai_types
 from graphiti_core import Graphiti
 from openai import AsyncOpenAI
 from graphiti_core.cross_encoder.client import CrossEncoderClient
-from graphiti_core.driver.falkordb_driver import FalkorDriver
 from graphiti_core.embedder.client import EmbedderClient
 from graphiti_core.embedder.gemini import GeminiEmbedder, GeminiEmbedderConfig
 from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
@@ -50,6 +48,7 @@ from graphiti_core.prompts.models import Message
 
 from ..utils.locale import get_locale, t
 from .graph_localization import apply_language_directive, graph_language_directive
+from .graph_store import make_graph_driver
 from .structured_output_guard import apply_structured_output_guard
 from ..utils.logger import get_logger
 
@@ -78,13 +77,21 @@ EMBEDDING_MODEL_MAP: Dict[str, str] = {
     "minimax": "embo-01",
     "mistral": "mistral-embed",
     "nvidia": "nvidia/nv-embedqa-e5-v5",
+    # 桌面版：隨附的 Ollama（見 LOCAL_PROVIDER）
+    "local": os.environ.get("LOCAL_EMBEDDING_MODEL", "qwen3-embedding:0.6b"),
 }
+
+# 桌面版的本地模型供應商：隨附的 Ollama，OpenAI 相容端點只綁 127.0.0.1，不需要金鑰。
+LOCAL_PROVIDER = "local"
+DEFAULT_LOCAL_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
 
 # 已知能穩定支援原生 json_schema 結構化輸出的供應商；其餘一律走 json_object
 # 降級模式（schema 注入 prompt，由 OpenAIGenericClient 內建處理）。這與
 # app/utils/llm_client.py 現有的 _JSON_MODE_PROVIDERS 判斷邏輯呼應，是已在
 # 生產環境驗證過的組合，先保守只信任 openai 走原生 json_schema。
-JSON_SCHEMA_NATIVE_PROVIDERS = frozenset({"openai"})
+# 2026-12-22 實測 Ollama 0.40 的 /v1/chat/completions 支援 json_schema（約束解碼，
+# 小模型也一定回傳合格 JSON），所以本地供應商也走原生 json_schema。
+JSON_SCHEMA_NATIVE_PROVIDERS = frozenset({"openai", LOCAL_PROVIDER})
 
 # 所有 BYOK 使用者共用同一個 FalkorDB 執行個體與 database（單實例多租戶，
 # 只靠 group_id 分區），因此每個 embedder 的輸出維度統一為 768（Gemini
@@ -121,28 +128,11 @@ GRAPHITI_EMBEDDING_DIM = 768
 # 已確認支援 OpenAI 風格 `dimensions=` 請求參數的供應商（見上方條件 1）。
 # 目前只信任 openai 本家的 text-embedding-3-small/large；其餘 OpenAI 相容
 # 供應商未證實支援這個參數，一律落到客戶端截斷 + L2 重新正規化 fallback。
-SERVER_SIDE_DIM_PROVIDERS = frozenset({"openai"})
+# Ollama 的 /v1/embeddings 也支援 dimensions（qwen3-embedding 是 MRL 訓練，2026-12-22 實測回傳 768 維）。
+SERVER_SIDE_DIM_PROVIDERS = frozenset({"openai", LOCAL_PROVIDER})
 
-DEFAULT_FALKORDB_HOST = "localhost"
-DEFAULT_FALKORDB_PORT = 6379
 DEFAULT_LLM_CONCURRENCY_LIMIT = 6
-
-# FalkorDriver 自己組裝的 FalkorDB client 沒有設 socket_timeout /
-# socket_connect_timeout（底層 redis-py 預設值是 None，代表不設限）。Stage 5
-# 端到端測試對真實遠端 FalkorDB 實測到：在一次測試流程中陸續開了十來個
-# FalkorDriver（本專案「每次操作現建一個新 driver」的既定設計，見
-# build_graphiti() 的說明）之後，後續某次查詢會直接卡住、完全沒有任何例外或
-# 逾時，一路等到手動砍掉進程——很可能是伺服器端連線數到了某個門檻後不主動
-# 拒絕新連線，只是不回應，而客戶端沒有 socket 逾時就會無限期等下去。
-# 這裡改用 FalkorDriver 官方支援的 falkor_db 參數（見它的建構子：「An existing
-# FalkorDB instance to use instead of creating a new one」），自己組裝一個有
-# 設定逾時的 FalkorDB client 傳進去，而不是去 patch graphiti-core 原始碼。
-# connect_timeout 設短（純 TCP/RESP 握手，正常應該一兩秒內完成）；
-# socket_timeout 設得比較寬鬆（涵蓋單次 Cypher 查詢，正常查詢是毫秒級，但
-# 保留餘裕給大型查詢），兩者都遠短於「無限期卡住」，確保任何連線/伺服器端
-# 問題都會在合理時間內變成明確的例外，而不是靜默掛住。
-FALKORDB_SOCKET_CONNECT_TIMEOUT = 10
-FALKORDB_SOCKET_TIMEOUT = 30
+# 圖資料庫連線設定（FalkorDB 逾時、桌面版 Neo4j）見 graph_store.py。
 
 # Gemini 的「thinking」系列模型（3.x 世代，含尚未被已安裝版本 graphiti-core
 # 收錄進 GEMINI_MODEL_MAX_TOKENS 查表的較新模型如 gemini-3.5-flash）會把
@@ -165,6 +155,9 @@ GEMINI_LLM_MAX_TOKENS = 65536
 # 卡住的請求會變成例外，交給 graphiti-core 的重試（GeminiClient 最多 2 次）與
 # 下面的 HTTP 層重試處理。OpenAI SDK 預設是 600 秒，這裡一併縮短成同一個值。
 LLM_REQUEST_TIMEOUT_SECONDS = int(os.environ.get("GRAPHITI_LLM_TIMEOUT_SECONDS", "180"))
+# 本地模型在一般顯示卡上單次呼叫可能要好幾分鐘（模型載入、長 prompt 的 prefill），
+# 180 秒會把正常的慢請求誤判成失敗。
+LOCAL_LLM_TIMEOUT_SECONDS = int(os.environ.get("LOCAL_LLM_TIMEOUT_SECONDS", "900"))
 # HTTP 層對暫時性錯誤（429 / 5xx）的自動重試次數（含第一次）。
 LLM_HTTP_RETRY_ATTEMPTS = 4
 
@@ -352,6 +345,20 @@ def _disable_thinking(openai_client: AsyncOpenAI) -> None:
     completions.create = create
 
 
+def _disable_local_reasoning(openai_client: AsyncOpenAI) -> None:
+    """Ollama 上的 Qwen3 系列預設會先思考：2026-12-22 實測 qwen3:4b 一次實體抽取
+    思考 738 token、53 秒，關掉後 79 token、12 秒，抽取結果相同。Ollama 的 OpenAI
+    相容端點用 reasoning_effort="none" 關閉（DashScope 的 enable_thinking 在這裡無效）。"""
+    completions = openai_client.chat.completions
+    original_create = completions.create
+
+    async def create(*args, **kwargs):
+        kwargs.setdefault("reasoning_effort", "none")
+        return await original_create(*args, **kwargs)
+
+    completions.create = create
+
+
 def get_llm_concurrency_limit() -> int:
     """讀取 LLM 並發限制環境變數（沿用既有 LLM_CONCURRENCY_LIMIT 慣例），用來覆蓋
     Graphiti 的 SEMAPHORE_LIMIT（見 Graphiti(max_coroutines=...)），不需要自建
@@ -413,15 +420,21 @@ def _build_llm_and_embedder(
     structured_output_mode = (
         "json_schema" if provider in JSON_SCHEMA_NATIVE_PROVIDERS else "json_object"
     )
+    is_local = provider == LOCAL_PROVIDER
+    if is_local:
+        api_key = api_key or LOCAL_PROVIDER  # Ollama 不驗金鑰，但 SDK 要求非空
+        base_url = base_url or os.environ.get("LOCAL_LLM_BASE_URL", DEFAULT_LOCAL_LLM_BASE_URL)
     # 同 gemini 分支：自己組裝帶逾時/重試的 AsyncOpenAI client 傳進去（LLM 與
     # embedder 共用），不吃 SDK 預設的 600 秒逾時。
     openai_client = AsyncOpenAI(
         api_key=api_key,
         base_url=base_url or None,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+        timeout=LOCAL_LLM_TIMEOUT_SECONDS if is_local else LLM_REQUEST_TIMEOUT_SECONDS,
         max_retries=LLM_HTTP_RETRY_ATTEMPTS - 1,
     )
-    if _qwen_thinking_can_be_disabled(provider, model):
+    if is_local:
+        _disable_local_reasoning(openai_client)
+    elif _qwen_thinking_can_be_disabled(provider, model):
         _disable_thinking(openai_client)
     llm_client = OpenAIGenericClient(
         # small_model=model：同 gemini 分支的理由——graphiti-core 對
@@ -496,17 +509,8 @@ def build_graphiti(user_llm_config: Dict[str, str], graph_id: Optional[str] = No
     # 結構化輸出驗證：模型回傳 JSON Schema 本身或格式錯誤時，附上更正說明重問（見 structured_output_guard）。
     apply_structured_output_guard(llm_client)
 
-    falkor_client = FalkorDB(
-        host=os.environ.get("FALKORDB_HOST", DEFAULT_FALKORDB_HOST),
-        port=int(os.environ.get("FALKORDB_PORT", str(DEFAULT_FALKORDB_PORT))),
-        password=os.environ.get("FALKORDB_PASSWORD") or None,
-        socket_connect_timeout=FALKORDB_SOCKET_CONNECT_TIMEOUT,
-        socket_timeout=FALKORDB_SOCKET_TIMEOUT,
-    )
-    driver = FalkorDriver(
-        falkor_db=falkor_client,
-        database=graph_id or "default_db",
-    )
+    # graph_id 決定 FalkorDB 的 database；桌面版 Neo4j 則靠 group_id 分區（見 graph_store）。
+    driver = make_graph_driver(graph_id)
 
     logger.info(f"組裝 Graphiti 實例: graph_id={graph_id or '(unscoped)'}, provider={provider}, model={model}")
 

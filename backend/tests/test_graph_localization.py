@@ -90,8 +90,7 @@ def test_build_graphiti_wires_the_directive_for_the_current_locale(provider, mod
     from app.services import graphiti_factory as gf
 
     built = {}
-    monkeypatch.setattr(gf, "FalkorDB", lambda **kw: object())
-    monkeypatch.setattr(gf, "FalkorDriver", lambda **kw: object())
+    monkeypatch.setattr(gf, "make_graph_driver", lambda graph_id=None: object())
     monkeypatch.setattr(gf, "Graphiti", lambda **kw: built.update(kw) or type("G", (), kw)())
     build_graphiti = gf.build_graphiti
 

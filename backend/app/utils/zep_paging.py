@@ -19,6 +19,7 @@ from graphiti_core.driver.driver import GraphDriver
 from graphiti_core.edges import EntityEdge
 from graphiti_core.nodes import EntityNode
 from graphiti_core.errors import GroupsEdgesNotFoundError
+from neo4j.exceptions import ServiceUnavailable, SessionExpired
 from redis.exceptions import ConnectionError as RedisConnectionError, TimeoutError as RedisTimeoutError
 
 from .logger import get_logger
@@ -70,7 +71,7 @@ async def _fetch_page_with_retry(
     page_description: str = "page",
     **kwargs: Any,
 ) -> T:
-    """单页请求，失败时指数退避重试。仅重试网络/IO类瞬态错误（FalkorDB/Redis 连线问题）。"""
+    """单页请求，失败时指数退避重试。仅重试网络/IO类瞬态错误（FalkorDB/Redis 或桌面版 Neo4j 连线问题）。"""
     if max_retries < 1:
         raise ValueError("max_retries must be >= 1")
 
@@ -80,16 +81,17 @@ async def _fetch_page_with_retry(
     for attempt in range(max_retries):
         try:
             return await api_call(*args, **kwargs)
-        except (ConnectionError, TimeoutError, OSError, RedisConnectionError, RedisTimeoutError) as e:
+        except (ConnectionError, TimeoutError, OSError, RedisConnectionError, RedisTimeoutError,
+                ServiceUnavailable, SessionExpired) as e:
             last_exception = e
             if attempt < max_retries - 1:
                 logger.warning(
-                    f"FalkorDB {page_description} attempt {attempt + 1} failed: {str(e)[:100]}, retrying in {delay:.1f}s..."
+                    f"Graph DB {page_description} attempt {attempt + 1} failed: {str(e)[:100]}, retrying in {delay:.1f}s..."
                 )
                 await asyncio.sleep(delay)
                 delay *= 2
             else:
-                logger.error(f"FalkorDB {page_description} failed after {max_retries} attempts: {str(e)}")
+                logger.error(f"Graph DB {page_description} failed after {max_retries} attempts: {str(e)}")
 
     assert last_exception is not None
     raise last_exception

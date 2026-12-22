@@ -49,8 +49,7 @@ def _build_with_replies(monkeypatch, replies):
     real_openai = gf.AsyncOpenAI
     monkeypatch.setattr(gf, "AsyncOpenAI", lambda **kw: real_openai(
         **kw, http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))))
-    monkeypatch.setattr(gf, "FalkorDB", lambda **kw: object())
-    monkeypatch.setattr(gf, "FalkorDriver", lambda **kw: object())
+    monkeypatch.setattr(gf, "make_graph_driver", lambda graph_id=None: object())
     monkeypatch.setattr(gf, "Graphiti", lambda **kw: type("G", (), kw)())
     graphiti = gf.build_graphiti(
         {"provider": "qwen", "model": "qwen3.8-flash", "api_key": "k",
