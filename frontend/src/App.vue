@@ -4,7 +4,8 @@
   <AppHeader v-if="showAppHeader" />
   <div v-else-if="showFloatingTools" class="global-tools">
     <LanguageSwitcher />
-    <AuthPanel />
+    <DesktopBadge v-if="isDesktop" />
+    <AuthPanel v-else />
   </div>
   <router-view />
 </template>
@@ -14,11 +15,14 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import AppHeader from './components/AppHeader.vue'
 import AuthPanel from './components/AuthPanel.vue'
+import DesktopBadge from './components/DesktopBadge.vue'
 import LanguageSwitcher from './components/LanguageSwitcher.vue'
+import { isDesktop } from './config/appMode'
 
 const route = useRoute()
 
-const PUBLIC_ROUTES = ['/', '/launch', '/subscription', '/download', '/admin']
+const PUBLIC_ROUTES = ['/', '/launch', '/subscription', '/download', '/admin',
+  '/desktop/activate', '/desktop/setup', '/desktop/models']
 // 這五個路由對應的頁面（Process/Simulation/SimulationRun/Report/Interaction）都有
 // 自己的 app-header，並在 header-right 內嵌了 <HeaderTools />，因此不需要（也不應該）
 // 再疊加 App.vue 層級的浮動工具列，否則會蓋住頁面自己的 Step 資訊與狀態指示燈。

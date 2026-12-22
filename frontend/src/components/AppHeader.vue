@@ -9,14 +9,25 @@
 
       <!-- 右側功能區（桌機：始終可見） -->
       <div class="header-right">
+        <template v-if="isDesktop">
+          <a class="nav-link" :class="{ active: route.path === '/launch' }" href="/launch" @click.prevent="router.push('/launch')">
+            {{ t('desktop.navWorkspace') }}
+          </a>
+          <a class="nav-link" :class="{ active: route.path.startsWith('/desktop/models') }" href="/desktop/models" @click.prevent="router.push('/desktop/models')">
+            {{ t('desktop.navModels') }}
+          </a>
+        </template>
+        <template v-else>
         <a class="nav-link" :class="{ active: route.path === '/download' }" href="/download" @click.prevent="router.push('/download')">
           {{ t('download.navLink') }}
         </a>
         <a class="nav-link" :class="{ active: route.path === '/subscription' }" href="/subscription" @click.prevent="router.push('/subscription')">
           {{ t('auth.subscriptionLink') }}
         </a>
+        </template>
         <LanguageSwitcher />
-        <AuthPanel />
+        <DesktopBadge v-if="isDesktop" />
+        <AuthPanel v-else />
       </div>
 
       <!-- 漢堡選單按鈕（手機：桌機隱藏） -->
@@ -36,6 +47,15 @@
     <!-- 手機展開選單（獨立於 header-inner，避免 overflow 截裁子選單） -->
     <Transition name="menu-slide">
       <div v-if="mobileOpen" class="mobile-menu">
+        <template v-if="isDesktop">
+          <div class="mobile-menu-item">
+            <a class="nav-link" href="/launch" @click.prevent="goTo('/launch')">{{ t('desktop.navWorkspace') }}</a>
+          </div>
+          <div class="mobile-menu-item">
+            <a class="nav-link" href="/desktop/models" @click.prevent="goTo('/desktop/models')">{{ t('desktop.navModels') }}</a>
+          </div>
+        </template>
+        <template v-else>
         <div class="mobile-menu-item">
           <a class="nav-link" :class="{ active: route.path === '/download' }" href="/download" @click.prevent="goTo('/download')">
             {{ t('download.navLink') }}
@@ -46,24 +66,33 @@
             {{ t('auth.subscriptionLink') }}
           </a>
         </div>
+        </template>
         <div class="mobile-menu-item">
           <LanguageSwitcher />
         </div>
         <div class="mobile-menu-item">
-          <AuthPanel />
+          <DesktopBadge v-if="isDesktop" />
+          <AuthPanel v-else />
         </div>
       </div>
     </Transition>
+    <div v-if="isDesktop && readonlyBanner" class="dk-readonly-banner">
+      {{ t('desktop.readonlyBanner') }}
+      <a href="/desktop/activate" @click.prevent="router.push('/desktop/activate')">{{ t('desktop.readonlyAction') }}</a>
+    </div>
   </header>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLogo from './AppLogo.vue'
 import LanguageSwitcher from './LanguageSwitcher.vue'
 import AuthPanel from './AuthPanel.vue'
+import DesktopBadge from './DesktopBadge.vue'
+import { isDesktop } from '../config/appMode'
+import { desktopState } from '../store/desktop'
 
 const router = useRouter()
 const route = useRoute()
@@ -71,6 +100,11 @@ const { t } = useI18n()
 
 /* 手機展開狀態 */
 const mobileOpen = ref(false)
+
+/* 桌面版：授權失效時的唯讀提示 */
+const readonlyBanner = computed(() =>
+  desktopState.loaded && desktopState.license?.state !== 'active' && !route.path.startsWith('/desktop/')
+)
 
 const goTo = (path) => {
   mobileOpen.value = false
@@ -81,13 +115,23 @@ const goSubscription = () => goTo('/subscription')
 </script>
 
 <style scoped>
+.dk-readonly-banner {
+  padding: 8px 40px;
+  background: #fff7ed;
+  border-bottom: 1px solid #b45309;
+  color: #7c2d12;
+  font-size: 12px;
+  font-weight: 700;
+}
+.dk-readonly-banner a { margin-left: 8px; color: #111; text-decoration: underline; }
+
 /* ── 外框：固定在頂部，捲動仍可見 ── */
 .app-header {
   position: sticky;
   top: 0;
   z-index: 200;
   width: 100%;
-  height: 64px;
+  min-height: 64px;
   background: #ffffff;
   border-bottom: 1px solid #e5e5e5;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.05);

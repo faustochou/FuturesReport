@@ -98,8 +98,14 @@
                 rows="6"
                 :disabled="loading"
               ></textarea>
+              <button
+                v-if="isDesktop"
+                type="button"
+                class="model-select"
+                @click="router.push('/desktop/models')"
+              >{{ authState.user?.llm?.model || $t('desktop.badgeNoModel') }} ⚙</button>
               <select
-                v-if="isConfigured && modelOptions.length > 0"
+                v-else-if="isConfigured && modelOptions.length > 0"
                 :value="currentModel"
                 class="model-select"
                 :disabled="changingModel"
@@ -140,6 +146,7 @@ import { useRouter } from 'vue-router'
 import { authState, saveLlmConfig, selectPlatformModel } from '../store/auth'
 import { hasDesktopEntitlement, loadSiteMode, siteMode } from '../store/siteMode'
 import HistoryDatabase from '../components/HistoryDatabase.vue'
+import { isDesktop } from '../config/appMode'
 
 const router = useRouter()
 

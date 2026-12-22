@@ -1,13 +1,16 @@
 <template>
   <div class="header-tools">
     <LanguageSwitcher />
-    <AuthPanel />
+    <DesktopBadge v-if="isDesktop" />
+    <AuthPanel v-else />
   </div>
 </template>
 
 <script setup>
 import LanguageSwitcher from './LanguageSwitcher.vue'
 import AuthPanel from './AuthPanel.vue'
+import DesktopBadge from './DesktopBadge.vue'
+import { isDesktop } from '../config/appMode'
 </script>
 
 <style scoped>

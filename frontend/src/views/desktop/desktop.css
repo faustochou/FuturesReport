@@ -1,0 +1,76 @@
+/* 桌面版畫面（啟用、設定精靈）共用樣式，沿用網站的黑白風格 */
+.dk-page {
+  min-height: calc(100vh - 64px);
+  padding: 0 0 60px;
+  background: #f6f6f1;
+  color: #111;
+  font-family: 'JetBrains Mono', 'Noto Sans TC', monospace;
+}
+.dk-hero { text-align: center; padding: 40px 32px 24px; }
+.dk-hero h1 { margin: 8px 0 12px; font-size: clamp(24px, 4vw, 36px); font-weight: 800; letter-spacing: -0.02em; }
+.dk-desc { max-width: 680px; margin: 0 auto; color: #555; font-size: 14px; line-height: 1.7; }
+.dk-eyebrow { margin: 0 0 6px; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #666; letter-spacing: 0.08em; }
+.dk-card {
+  display: grid; gap: 10px;
+  width: calc(100% - 64px); max-width: 880px;
+  margin: 0 auto 18px; padding: 20px 22px;
+  border: 1px solid #111; background: #fff;
+}
+.dk-card--main { border-width: 2px; box-shadow: 6px 6px 0 #111; }
+.dk-card--plain { border: none; background: transparent; padding-top: 4px; }
+.dk-alert { border-color: #b45309; background: #fff7ed; color: #7c2d12; grid-template-columns: 1fr auto; align-items: center; }
+.dk-row, .dk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dk-text { margin: 0; font-size: 13px; line-height: 1.7; }
+.dk-muted { color: #666; font-size: 12px; }
+.dk-small { font-size: 11px; }
+.dk-error { margin: 0; color: #b91c1c; font-size: 12px; }
+.dk-ok-text { color: #15803d; font-size: 12px; }
+.dk-warn-text { color: #b45309; font-size: 12px; }
+.dk-meta { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.dk-meta dt { color: #666; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.dk-meta dd { margin: 2px 0 0; font-weight: 800; font-size: 13px; }
+.dk-pill { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid #111; font-size: 11px; font-weight: 800; }
+.dk-pill--ok { border-color: #15803d; color: #15803d; }
+.dk-pill--warn { border-color: #b45309; color: #b45309; }
+.dk-pill--rec { margin-left: 6px; background: #111; color: #fff; }
+.dk-form { display: grid; gap: 12px; }
+.dk-form label { display: grid; gap: 4px; font-size: 12px; font-weight: 800; }
+.dk-form input, .dk-inline-form input {
+  min-height: 40px; padding: 0 10px; border: 1px solid #111; font: inherit; font-size: 13px; background: #fff;
+}
+.dk-inline-form { display: flex; gap: 8px; }
+.dk-inline-form input { flex: 1; }
+.dk-primary-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 42px; padding: 0 18px; border: 2px solid #111; background: #111; color: #fff;
+  font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+}
+.dk-btn-sm { min-height: 32px; padding: 0 12px; font-size: 12px; }
+.dk-outline-btn {
+  min-height: 34px; padding: 0 14px; border: 1px solid #111; background: #fff; color: #111;
+  font: inherit; font-size: 12px; font-weight: 800; cursor: pointer;
+}
+.dk-primary-btn:disabled, .dk-outline-btn:disabled, .dk-text-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.dk-text-btn, .dk-link {
+  background: none; border: none; padding: 0; color: #111; font: inherit; font-size: 12px; font-weight: 800;
+  text-decoration: underline; cursor: pointer;
+}
+.dk-danger { color: #b91c1c; }
+.dk-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; }
+.dk-disks { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.dk-model {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px;
+  padding: 12px 0; border-top: 1px solid #e5e5e5;
+}
+.dk-model:first-of-type { border-top: none; }
+.dk-model--selected { background: #f6f6f1; margin: 0 -10px; padding: 12px 10px; }
+.dk-model-info { display: grid; gap: 3px; font-size: 13px; }
+.dk-model-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.dk-progress { position: relative; display: inline-block; width: 160px; height: 22px; border: 1px solid #111; background: #fff; }
+.dk-progress-bar { position: absolute; inset: 0 auto 0 0; background: #111; transition: width 0.4s; }
+.dk-progress-label { position: relative; display: block; text-align: center; font-size: 11px; line-height: 20px; mix-blend-mode: difference; color: #fff; }
+@media (max-width: 640px) {
+  .dk-card { width: calc(100% - 24px); }
+  .dk-model { grid-template-columns: 1fr; }
+  .dk-model-actions { justify-content: flex-start; }
+}

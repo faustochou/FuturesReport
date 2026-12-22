@@ -57,6 +57,9 @@ const setSession = (token, user) => {
   if (!authState.token) authState.platformModels = []
 }
 
+// 桌面版：後端 /api/desktop/status 直接給本機使用者的 session（見 store/desktop.js）
+export const adoptSession = (token, user) => setSession(token, user)
+
 export const loadPlatformModels = async () => {
   if (!authState.token || !authState.user?.can_use_platform_models) {
     authState.platformModels = []
