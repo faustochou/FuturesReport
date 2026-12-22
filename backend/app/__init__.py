@@ -126,7 +126,15 @@ def create_app(config_class=Config):
         logger.debug(f"响应: {response.status_code}")
         return response
     
+    # 桌面版（APP_MODE=desktop）：关闭网站端功能，并依桌面授权状态放行请求
+    from .services import desktop_mode
+    desktop = desktop_mode.is_desktop()
+    if desktop:
+        desktop_mode.register_desktop_guard(app)
+        desktop_mode.local_user()
+
     # 网站改为帐号／下载站：WEB_SIMULATION_ENABLED 关闭时挡下新建专案、建图、模拟、报告生成
+    # （桌面版一律视为启用）
     from .services.site_mode import register_web_simulation_guard
     register_web_simulation_guard(app)
 
@@ -140,6 +148,14 @@ def create_app(config_class=Config):
     app.register_blueprint(graph_bp, url_prefix='/api/graph')
     app.register_blueprint(simulation_bp, url_prefix='/api/simulation')
     app.register_blueprint(report_bp, url_prefix='/api/report')
+    if desktop:
+        from .api.desktop import desktop_bp
+        app.register_blueprint(desktop_bp, url_prefix='/api/desktop')
+        if os.environ.get('DESKTOP_LICENSE_AUTO_REFRESH', '1') != '0':
+            from .services import desktop_license
+            desktop_license.start_refresher()
+        if should_log_startup:
+            logger.info("桌面版模式：本机 LLM 位于 %s", desktop_mode.local_llm_base_url())
     
     # 健康检查 (容器编排 / K8s 探针友好 + 资源报告)
     @app.route('/health')

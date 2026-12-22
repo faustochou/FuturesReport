@@ -257,6 +257,10 @@ def can_delete_history(user: Optional[Dict[str, Any]]) -> bool:
     if user.get("role") == "admin":
         return True
 
+    from .desktop_mode import is_desktop
+    if is_desktop():
+        return True  # 桌面版的資料在使用者自己的電腦上
+
     sub = user.get("subscription")
     if not sub:
         return False

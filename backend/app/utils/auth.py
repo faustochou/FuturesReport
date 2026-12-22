@@ -10,6 +10,11 @@ from flask import g, jsonify, request
 from ..models.user import UserManager
 
 
+def _desktop() -> bool:
+    from ..services.desktop_mode import is_desktop
+    return is_desktop()
+
+
 def get_bearer_token() -> str:
     header = request.headers.get("Authorization", "")
     if header.lower().startswith("bearer "):
@@ -19,6 +24,12 @@ def get_bearer_token() -> str:
 
 def current_user() -> Optional[Dict[str, Any]]:
     if hasattr(g, "current_user"):
+        return g.current_user
+
+    from ..services import desktop_mode
+    if desktop_mode.is_desktop():
+        # 桌面版只有一個本機使用者；能否使用由桌面授權守門（desktop_mode）決定
+        g.current_user = desktop_mode.local_user()
         return g.current_user
 
     token = get_bearer_token()
@@ -45,6 +56,11 @@ def require_auth(fn: Callable) -> Callable:
 def current_admin() -> Optional[Dict[str, Any]]:
     if hasattr(g, "current_admin"):
         return g.current_admin
+
+    from ..services import desktop_mode
+    if desktop_mode.is_desktop():
+        g.current_admin = None  # 桌面版沒有後台
+        return None
 
     token = get_bearer_token()
     admin = UserManager.verify_admin_token(token) if token else None
@@ -96,7 +112,8 @@ def require_llm_config(fn: Callable) -> Callable:
         if not UserManager.get_llm_config(user["user_id"]):
             return jsonify({
                 "success": False,
-                "error": "Please add your LLM provider and API key first.",
+                "error": "Please add your LLM provider and API key first."
+                         if not _desktop() else "請先在設定精靈中下載並選擇本機模型。",
                 "code": "LLM_CONFIG_REQUIRED",
             }), 400
 

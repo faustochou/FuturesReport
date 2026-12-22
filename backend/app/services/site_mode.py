@@ -35,7 +35,10 @@ BLOCKED_ENDPOINTS = frozenset({
 
 
 def web_simulation_enabled() -> bool:
-    """每次呼叫都重新讀取環境變數（方便測試與不重啟切換）。"""
+    """每次呼叫都重新讀取環境變數（方便測試與不重啟切換）。桌面版一律啟用。"""
+    from .desktop_mode import is_desktop
+    if is_desktop():
+        return True
     return os.environ.get(ENV_KEY, "false").strip().lower() in ("1", "true", "yes", "on")
 
 

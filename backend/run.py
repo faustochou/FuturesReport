@@ -40,6 +40,12 @@ def main():
     host = os.environ.get('FLASK_HOST', '0.0.0.0')
     port = int(os.environ.get('FLASK_PORT', 5001))
     debug = Config.DEBUG
+
+    from app.services.desktop_mode import is_desktop
+    if is_desktop():
+        # 桌面版：只供本機的 Electron 視窗連線，絕不對外開放；也不使用 reloader
+        host = '127.0.0.1'
+        debug = False
     
     # 启动服务
     app.run(host=host, port=port, debug=debug, threaded=True)

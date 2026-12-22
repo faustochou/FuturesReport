@@ -304,6 +304,10 @@ class UserManager:
 
     @classmethod
     def public_user(cls, user: Dict[str, Any]) -> Dict[str, Any]:
+        from ..services import desktop_mode
+        if desktop_mode.is_desktop():
+            return cls._public_desktop_user(user)
+
         llm_config = user.get("llm_config") or {}
         sub = user.get("subscription")
         own_configured = bool(llm_config.get("api_key_cipher"))
@@ -334,6 +338,56 @@ class UserManager:
             # 是否可啟用桌面版（desktop 方案，或期內的舊方案）
             "desktop_entitled": cls._desktop_entitled(sub),
         }
+
+    @classmethod
+    def _public_desktop_user(cls, user: Dict[str, Any]) -> Dict[str, Any]:
+        """桌面版的本機使用者：LLM 一律是本機模型，沒有後台、訂閱與平台模型。"""
+        from ..services import desktop_mode
+        cfg = desktop_mode.local_llm_config()
+        return {
+            "user_id": user.get("user_id"),
+            "username": user.get("username"),
+            "role": "user",
+            "is_admin": False,
+            "is_active": True,
+            "created_at": user.get("created_at"),
+            "llm_configured": cfg is not None,
+            "own_llm_configured": cfg is not None,
+            "llm_source": "local" if cfg else None,
+            "platform_model": None,
+            "can_use_platform_models": False,
+            "llm": {"provider": "local", "model": cfg["model"], "base_url": cfg["base_url"],
+                    "api_key_hint": None, "updated_at": None} if cfg else None,
+            "subscription": None,
+            "desktop_entitled": True,
+            "desktop": True,
+        }
+
+    @classmethod
+    def ensure_local_user(cls, username: str) -> Dict[str, Any]:
+        """建立桌面版的本機使用者（不能用密碼登入）；已存在時直接回傳。"""
+        import secrets
+        from sqlalchemy.exc import IntegrityError
+
+        now = datetime.utcnow()
+        try:
+            with get_db() as db:
+                user = User(
+                    username=username,
+                    password_hash=generate_password_hash(secrets.token_urlsafe(32)),
+                    role="user",
+                    is_active=True,
+                    created_at=now,
+                    updated_at=now,
+                )
+                db.add(user)
+                db.flush()
+                return _orm_to_dict(user)
+        except IntegrityError:  # 另一個請求同時建立了
+            existing = cls.get_user_by_username(username)
+            if existing:
+                return existing
+            raise
 
     @classmethod
     def _desktop_entitled(cls, sub: Optional[Dict[str, Any]]) -> bool:
@@ -619,6 +673,10 @@ class UserManager:
         user = cls.get_user(user_id)
         if not user:
             return None
+
+        from ..services import desktop_mode
+        if desktop_mode.is_desktop():
+            return desktop_mode.local_llm_config()
 
         # A selected, still-entitled platform model wins over the user's own key.
         if user.get("platform_model_id"):
