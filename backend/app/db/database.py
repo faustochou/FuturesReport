@@ -101,48 +101,36 @@ def create_tables() -> None:
 
 
 def seed_subscription_tiers() -> None:
-    """Insert the three default subscription tiers if the table is empty (idempotent)."""
+    """Insert any missing default subscription tier (idempotent, per row).
+
+    `desktop` is the only plan open for purchase. lite / premium / pro are kept
+    so existing subscriptions keep their FK target, but are closed to new
+    purchases (see alembic 008). Rows that already exist are never modified,
+    so admin edits survive restarts.
+    """
     from .models import SubscriptionTier
     from datetime import datetime
-    from sqlalchemy import select, func
+    from sqlalchemy import select
 
+    defaults = [
+        ("desktop", "Desktop", True, {"desktop_license": True, "report_export": True}),
+        ("lite", "Lite", False, {"report_export": True}),
+        ("premium", "Premium", False, {"report_export": True, "platform_models": True}),
+        ("pro", "Pro", False, {}),
+    ]
     with get_db() as db:
-        count = db.execute(
-            select(func.count()).select_from(SubscriptionTier)
-        ).scalar_one()
-        if count > 0:
-            return
+        existing = set(db.execute(select(SubscriptionTier.tier_code)).scalars().all())
         now = datetime.utcnow()
-        db.add_all([
-            SubscriptionTier(
-                tier_code="lite",
-                display_name="Lite",
-                is_available=True,
-                feature_flags={
-                    "sim_runs_per_month": 10,
-                    "report_export": True,
-                },
+        for code, name, available, flags in defaults:
+            if code in existing:
+                continue
+            db.add(SubscriptionTier(
+                tier_code=code,
+                display_name=name,
+                is_available=available,
+                feature_flags=flags,
                 updated_at=now,
-            ),
-            SubscriptionTier(
-                tier_code="premium",
-                display_name="Premium",
-                is_available=False,
-                feature_flags={
-                    "sim_runs_per_month": 10,
-                    "report_export": True,
-                    "platform_models": True,
-                },
-                updated_at=now,
-            ),
-            SubscriptionTier(
-                tier_code="pro",
-                display_name="Pro",
-                is_available=False,
-                feature_flags={},
-                updated_at=now,
-            ),
-        ])
+            ))
 
 
 def ping() -> bool:

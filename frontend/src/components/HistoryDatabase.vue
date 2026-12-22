@@ -236,7 +236,7 @@ const { t } = useI18n()
 
 // 訂閱資格白名單，需與後端 subscription_service.DELETE_HISTORY_ALLOWED_TIERS 保持一致。
 // 後端才是真正的權限守門員，這裡只用來預先決定按鈕的啟用/停用狀態。
-const DELETE_HISTORY_ALLOWED_TIERS = ['lite', 'premium', 'pro']
+const DELETE_HISTORY_ALLOWED_TIERS = ['desktop', 'lite', 'premium', 'pro']
 
 const canDeleteHistory = computed(() => {
   const user = authState.user

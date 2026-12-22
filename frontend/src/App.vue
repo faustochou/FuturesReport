@@ -18,7 +18,7 @@ import LanguageSwitcher from './components/LanguageSwitcher.vue'
 
 const route = useRoute()
 
-const PUBLIC_ROUTES = ['/', '/launch', '/subscription', '/admin']
+const PUBLIC_ROUTES = ['/', '/launch', '/subscription', '/download', '/admin']
 // 這五個路由對應的頁面（Process/Simulation/SimulationRun/Report/Interaction）都有
 // 自己的 app-header，並在 header-right 內嵌了 <HeaderTools />，因此不需要（也不應該）
 // 再疊加 App.vue 層級的浮動工具列，否則會蓋住頁面自己的 Step 資訊與狀態指示燈。

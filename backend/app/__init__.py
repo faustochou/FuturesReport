@@ -126,12 +126,17 @@ def create_app(config_class=Config):
         logger.debug(f"响应: {response.status_code}")
         return response
     
+    # 网站改为帐号／下载站：WEB_SIMULATION_ENABLED 关闭时挡下新建专案、建图、模拟、报告生成
+    from .services.site_mode import register_web_simulation_guard
+    register_web_simulation_guard(app)
+
     # 注册蓝图
-    from .api import graph_bp, simulation_bp, report_bp, auth_bp, admin_bp, subscription_bp, settings_bp
+    from .api import graph_bp, simulation_bp, report_bp, auth_bp, admin_bp, subscription_bp, settings_bp, license_bp
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(admin_bp, url_prefix='/api/admin')
     app.register_blueprint(subscription_bp, url_prefix='/api/subscription')
     app.register_blueprint(settings_bp, url_prefix='/api/settings')
+    app.register_blueprint(license_bp, url_prefix='/api/license')
     app.register_blueprint(graph_bp, url_prefix='/api/graph')
     app.register_blueprint(simulation_bp, url_prefix='/api/simulation')
     app.register_blueprint(report_bp, url_prefix='/api/report')

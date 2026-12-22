@@ -1,5 +1,6 @@
 """
-SQLAlchemy ORM models – users, per-user LLM credentials, and subscriptions.
+SQLAlchemy ORM models – users, per-user LLM credentials, subscriptions,
+and desktop licence activations.
 """
 
 import json
@@ -7,7 +8,7 @@ import secrets
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator, TEXT
 
@@ -311,3 +312,60 @@ class PlatformModel(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=datetime.utcnow
     )
+
+
+# ---------------------------------------------------------------------------
+# DesktopLicense / DeviceActivation  (桌面版離線授權，見 services/license_service.py)
+# ---------------------------------------------------------------------------
+
+class DesktopLicense(Base):
+    """每位用戶一列的桌面授權設定。目前只存裝置上限的個別覆寫值：
+    max_devices 為 NULL 時使用後台全站預設（site_settings 的 license.max_devices）。
+    列在第一次啟用時才建立；授權是否有效一律依當下的訂閱狀態判斷，不存在這裡。"""
+    __tablename__ = "desktop_licenses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
+    max_devices: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=datetime.utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=datetime.utcnow
+    )
+
+    def touch(self) -> None:
+        self.updated_at = datetime.utcnow()
+
+
+class DeviceActivation(Base):
+    """一台已啟用桌面版的裝置。(user_id, device_id) 唯一；撤銷（用戶自行停用
+    或後台強制撤銷）只標記 is_revoked，不刪列，以保留紀錄。再次啟用同一台
+    裝置會重用這一列並重設 activated_at。"""
+    __tablename__ = "device_activations"
+    __table_args__ = (
+        UniqueConstraint("user_id", "device_id", name="uq_device_activations_user_device"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    device_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    device_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    activated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=datetime.utcnow
+    )
+    last_refresh_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    is_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # "user"（用戶自行停用）| "admin"（後台強制撤銷）
+    revoked_by: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)

@@ -28,9 +28,13 @@
           </div>
 
           <button class="hero-cta-btn" @click="goToLaunch">
-            <span>{{ hasActiveSubscription ? $t('home.ctaStart') : $t('home.ctaSubscribe') }}</span>
+            <span>{{ ctaLabel }}</span>
             <span class="cta-arrow">→</span>
           </button>
+          <p v-if="!siteMode.webSimulationEnabled" class="hero-cta-note">
+            {{ $t('home.desktopCtaNote') }}
+            <a v-if="authState.token" href="/launch" @click.prevent="router.push('/launch')">{{ $t('home.viewExistingProjects') }}</a>
+          </p>
         </div>
 
         <div class="hero-right">
@@ -240,6 +244,7 @@
         <div class="footer-links">
           <router-link to="/privacy-policy" class="footer-link">隱私權政策</router-link>
           <router-link to="/free-application" class="footer-link">申請免費使用</router-link>
+          <router-link to="/download" class="footer-link">{{ $t('download.sourceCodeLink') }}</router-link>
         </div>
         <small>© 2026 Nexora. All rights reserved. 未境 版权所有。 Based on MiroFish, licensed under AGPLv3</small>
       </footer>
@@ -250,23 +255,34 @@
 <script setup>
 import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { authState } from '../store/auth'
 import { getSocialLinks } from '../api/settings'
+import { hasDesktopEntitlement, loadSiteMode, siteMode } from '../store/siteMode'
 
 const router = useRouter()
 const socialLinks = ref(null)
 
-const hasActiveSubscription = computed(() => {
-  const sub = authState.user?.subscription
-  if (!sub) return false
-  return sub.status === 'active' && ['lite', 'premium', 'pro'].includes(sub.tier_code)
+const { t } = useI18n()
+
+const hasActiveSubscription = computed(() => hasDesktopEntitlement(authState.user))
+
+// 網站不提供模擬時（預設），首頁主按鈕引導下載桌面版
+const ctaLabel = computed(() => {
+  if (!siteMode.webSimulationEnabled) return t('home.ctaDownload')
+  return hasActiveSubscription.value ? t('home.ctaStart') : t('home.ctaSubscribe')
 })
 
 const goToLaunch = () => {
+  if (!siteMode.webSimulationEnabled) {
+    router.push('/download')
+    return
+  }
   router.push(hasActiveSubscription.value ? '/launch' : '/subscription')
 }
 
 onMounted(async () => {
+  loadSiteMode()
   try {
     const res = await getSocialLinks()
     socialLinks.value = res.data
@@ -659,6 +675,20 @@ onMounted(async () => {
 }
 
 /* Hero CTA 按钮 */
+.hero-cta-note {
+  margin-top: 14px;
+  font-size: 0.85rem;
+  color: var(--gray-text);
+  line-height: 1.6;
+}
+
+.hero-cta-note a {
+  margin-left: 6px;
+  color: var(--black);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
 .hero-cta-btn {
   display: inline-flex;
   align-items: center;

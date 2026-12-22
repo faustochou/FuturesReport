@@ -163,7 +163,7 @@ def _configure_payment_settings(app):
 def test_user(app, client):
     with app.app_context():
         from app.services import subscription_service as svc
-        svc.update_tier("lite", is_available=True, stripe_price_id="price_fake_lite")
+        svc.update_tier("desktop", is_available=True, stripe_price_id="price_fake_desktop")
 
     resp = client.post("/api/auth/register", json={
         "username": "paygw_test_user",
@@ -185,16 +185,16 @@ def test_create_checkout_session_uses_gateway(app, test_user):
         url = svc.create_checkout_session(
             user_id=test_user["user_id"],
             user_email="paygw_test_user",
-            tier_code="lite",
+            tier_code="desktop",
             success_url="https://example.com/ok",
             cancel_url="https://example.com/cancel",
         )
 
     assert url == "https://checkout.stripe.com/fake-session"
     call = FakeStripeClient.last_instance.v1.checkout.sessions.calls[-1]
-    assert call["line_items"][0]["price"] == "price_fake_lite"
+    assert call["line_items"][0]["price"] == "price_fake_desktop"
     assert call["metadata"]["user_id"] == test_user["user_id"]
-    assert call["metadata"]["tier_code"] == "lite"
+    assert call["metadata"]["tier_code"] == "desktop"
     assert call["mode"] == "subscription"
 
 
@@ -212,6 +212,22 @@ def test_create_checkout_session_unknown_tier_raises_value_error(app, test_user)
             )
 
 
+def test_create_checkout_session_rejects_legacy_tier(app, test_user):
+    """Lite/Premium/Pro 停止新購：即使後台打開並填了 price id 也不能結帳。"""
+    from app.services import subscription_service as svc
+
+    with app.app_context():
+        svc.update_tier("lite", is_available=True, stripe_price_id="price_fake_lite")
+        with pytest.raises(ValueError):
+            svc.create_checkout_session(
+                user_id=test_user["user_id"],
+                user_email="x",
+                tier_code="lite",
+                success_url="https://example.com/ok",
+                cancel_url="https://example.com/cancel",
+            )
+
+
 # ---------------------------------------------------------------------------
 # Webhook — full route -> factory -> StripeGateway -> DB
 # ---------------------------------------------------------------------------
@@ -223,7 +239,7 @@ def test_webhook_checkout_completed_activates_subscription(app, client, test_use
             "object": {
                 "customer": "cus_fake_1",
                 "subscription": "sub_fake_1",
-                "metadata": {"user_id": test_user["user_id"], "tier_code": "lite"},
+                "metadata": {"user_id": test_user["user_id"], "tier_code": "desktop"},
             }
         },
     }
@@ -241,7 +257,7 @@ def test_webhook_checkout_completed_activates_subscription(app, client, test_use
         from app.services import subscription_service as svc
         sub = svc.get_user_subscription(test_user["user_id"])
 
-    assert sub["tier_code"] == "lite"
+    assert sub["tier_code"] == "desktop"
     assert sub["status"] == "active"
     assert sub["stripe_customer_id"] == "cus_fake_1"
     assert sub["stripe_subscription_id"] == "sub_fake_1"

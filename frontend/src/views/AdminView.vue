@@ -605,6 +605,150 @@
         <p v-if="pmError" class="error-text">{{ pmError }}</p>
       </section>
 
+      <!-- ── Desktop licences ── -->
+      <section v-if="activeTab === 'license'" class="settings-panel">
+        <div class="section-title">
+          <div>
+            <p class="eyebrow">{{ $t('admin.licEyebrow') }}</p>
+            <h2>{{ $t('admin.licTitle') }}</h2>
+          </div>
+          <button class="icon-btn" type="button" @click="loadLicenseAll">↻</button>
+        </div>
+        <p class="hint">{{ $t('admin.licDesc') }}</p>
+
+        <div class="settings-grid">
+          <div class="setting-card">
+            <p class="setting-label">{{ $t('admin.licSigning') }}</p>
+            <span class="pill" :class="licSettings.signing_configured ? 'ready' : 'unavail-pill'">
+              {{ licSettings.signing_configured ? $t('admin.configured') : $t('admin.notConfigured') }}
+            </span>
+            <p v-if="!licSettings.signing_configured" class="hint-note">{{ $t('admin.licSigningHint') }}</p>
+            <template v-else>
+              <p class="setting-label" style="margin-top: 10px;">{{ $t('admin.licPublicKey') }}</p>
+              <code class="setting-value mono lic-key">{{ licSettings.public_key }}</code>
+            </template>
+          </div>
+          <div class="setting-card">
+            <p class="setting-label">{{ $t('admin.licWebSimulation') }}</p>
+            <span class="pill" :class="licSettings.web_simulation_enabled ? 'ready' : 'unavail-pill'">
+              {{ licSettings.web_simulation_enabled ? $t('admin.licWebSimOn') : $t('admin.licWebSimOff') }}
+            </span>
+            <p class="hint-note">{{ $t('admin.licWebSimulationHint') }}</p>
+          </div>
+          <div class="setting-card">
+            <p class="setting-label">{{ $t('admin.licMaxDevices') }}</p>
+            <div class="inline-row">
+              <input v-model.number="licMaxDevices" type="number" min="1" max="100" class="setting-input price-input" />
+              <button class="action-btn lic-save" type="button" :disabled="licLoading" @click="saveLicenseMaxDevices">{{ $t('admin.licSave') }}</button>
+            </div>
+            <p class="hint-note">{{ $t('admin.licMaxDevicesHint') }}</p>
+          </div>
+          <div class="setting-card">
+            <p class="setting-label">{{ $t('admin.licPrice') }}</p>
+            <div class="inline-row">
+              <input v-model="licPrice.amount" type="number" min="0" step="0.01" class="setting-input price-input" :placeholder="$t('admin.licPriceAmount')" />
+              <input v-model.trim="licPrice.currency" maxlength="3" class="setting-input lic-currency" placeholder="USD" />
+              <select v-model="licPrice.interval" class="setting-input lic-interval">
+                <option value="month">{{ $t('admin.licIntervalMonth') }}</option>
+                <option value="year">{{ $t('admin.licIntervalYear') }}</option>
+              </select>
+              <button class="action-btn lic-save" type="button" :disabled="licLoading" @click="saveDesktopPrice">{{ $t('admin.licSave') }}</button>
+            </div>
+            <p class="hint-note">{{ $t('admin.licPriceHint') }}</p>
+          </div>
+        </div>
+
+        <!-- Installer / download page -->
+        <form class="tier-card lic-block" @submit.prevent="saveDownloadInfo">
+          <div class="tier-card-header">
+            <strong class="tier-name">{{ $t('admin.licDownloadTitle') }}</strong>
+          </div>
+          <div class="tier-form lic-form">
+            <label><span>{{ $t('admin.licVersion') }}</span><input v-model.trim="licDownload.version" placeholder="1.0.0" /></label>
+            <label><span>{{ $t('admin.licReleasedAt') }}</span><input v-model.trim="licDownload.released_at" placeholder="2027-01-15" /></label>
+            <label class="lic-wide"><span>{{ $t('admin.licInstallerUrl') }}</span><input v-model.trim="licDownload.installer_url" placeholder="https://.../FuturesReport-Setup.exe" /></label>
+            <label><span>{{ $t('admin.licSizeMb') }}</span><input v-model="licDownload.size_mb" type="number" min="0" step="0.1" /></label>
+            <label><span>SHA-256</span><input v-model.trim="licDownload.sha256" class="mono" /></label>
+            <label class="lic-wide"><span>{{ $t('admin.licReleaseNotes') }}</span><textarea v-model="licDownload.release_notes" rows="3" class="flags-textarea"></textarea></label>
+            <label class="lic-wide"><span>{{ $t('admin.licSourceUrl') }}</span><input v-model.trim="licDownload.source_url" /></label>
+            <label class="lic-wide"><span>{{ $t('admin.licUpstreamUrl') }}</span><input v-model.trim="licDownload.upstream_url" /></label>
+          </div>
+          <p class="hint-note">{{ $t('admin.licSourceHint') }}</p>
+          <button class="primary-btn" type="submit" :disabled="licLoading">{{ $t('admin.licSave') }}</button>
+        </form>
+
+        <!-- Model manifest -->
+        <div class="tier-card lic-block">
+          <div class="tier-card-header">
+            <strong class="tier-name">{{ $t('admin.licModelsTitle') }}</strong>
+            <code class="tier-code">GET /api/license/models</code>
+          </div>
+          <p class="hint-note">{{ $t('admin.licModelsHint') }}</p>
+          <textarea v-model="licManifestText" rows="16" class="flags-textarea mono" spellcheck="false"></textarea>
+          <div class="lic-btn-row">
+            <button class="action-btn lic-save" type="button" :disabled="licLoading" @click="saveModelsManifest">{{ $t('admin.licSave') }}</button>
+            <button class="action-btn lic-save" type="button" :disabled="licLoading" @click="resetModelsManifest">{{ $t('admin.licResetDefault') }}</button>
+          </div>
+        </div>
+
+        <!-- Devices -->
+        <div class="tier-card lic-block">
+          <div class="tier-card-header">
+            <strong class="tier-name">{{ $t('admin.licDevicesTitle') }}</strong>
+            <button class="icon-btn" type="button" @click="loadLicenseDevices">↻</button>
+          </div>
+          <div class="inline-row lic-device-filter">
+            <input v-model.trim="licDeviceQuery" class="setting-input" :placeholder="$t('admin.licDeviceSearch')" @keyup.enter="loadLicenseDevices" />
+            <label class="check-row">
+              <input v-model="licIncludeRevoked" type="checkbox" @change="loadLicenseDevices" />
+              <span>{{ $t('admin.licIncludeRevoked') }}</span>
+            </label>
+          </div>
+          <p v-if="!licDevices.length" class="muted">{{ $t('admin.licNoDevices') }}</p>
+          <div v-else class="lic-table-wrap">
+            <table class="lic-table">
+              <thead>
+                <tr>
+                  <th>{{ $t('admin.usernameLabel') }}</th>
+                  <th>{{ $t('admin.licDeviceName') }}</th>
+                  <th>{{ $t('admin.licActivatedAt') }}</th>
+                  <th>{{ $t('admin.licLastRefresh') }}</th>
+                  <th>{{ $t('admin.licStatus') }}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="d in licDevices" :key="d.id" :class="{ 'lic-revoked': d.is_revoked }">
+                  <td>
+                    {{ d.username }}
+                    <span v-if="licSettings.user_overrides?.[d.user_id]" class="hint-note">
+                      · {{ $t('admin.licUserLimit', { n: licSettings.user_overrides[d.user_id] }) }}
+                    </span>
+                  </td>
+                  <td>{{ d.device_name || '—' }}<br /><code class="tier-code">{{ d.device_id.slice(0, 16) }}</code></td>
+                  <td>{{ formatLicDate(d.activated_at) }}</td>
+                  <td>{{ formatLicDate(d.last_refresh_at) }}</td>
+                  <td>
+                    <span v-if="d.is_revoked" class="pill unavail-pill">
+                      {{ d.revoked_by === 'admin' ? $t('admin.licRevokedByAdmin') : $t('admin.licRevokedByUser') }}
+                    </span>
+                    <span v-else class="pill ready">{{ $t('admin.licActive') }}</span>
+                  </td>
+                  <td>
+                    <div class="lic-actions">
+                      <button v-if="!d.is_revoked" class="action-btn delete-btn" type="button" :disabled="licLoading" @click="revokeLicenseDevice(d)">{{ $t('admin.licRevoke') }}</button>
+                      <button class="action-btn" type="button" :disabled="licLoading" @click="editUserDeviceLimit(d)">{{ $t('admin.licSetUserLimit') }}</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p v-if="licMessage" class="success-text">{{ licMessage }}</p>
+        <p v-if="licError" class="error-text">{{ licError }}</p>
+      </section>
+
       <!-- ── Social Links ── -->
       <section v-if="activeTab === 'social'" class="settings-panel">
         <div class="section-title">
@@ -649,6 +793,13 @@ import {
   getAdminMe,
   getAdminUsers,
   getAdminSocialLinks,
+  getLicenseSettings,
+  listLicenseDevices,
+  revokeLicenseDeviceApi,
+  setUserMaxDevices,
+  updateDownloadInfo,
+  updateLicenseModels,
+  updateLicenseSettings,
   getDashboard,
   getPaymentSettings,
   getVersionHistory,
@@ -677,6 +828,7 @@ const tabs = [
   { id: 'users',     labelKey: 'tabUsers' },
   { id: 'stripe',    labelKey: 'tabStripe' },
   { id: 'tiers',     labelKey: 'tabTiers' },
+  { id: 'license',   labelKey: 'tabLicense' },
   { id: 'models',    labelKey: 'tabPlatformModels' },
   { id: 'versions',  labelKey: 'tabVersions' },
   { id: 'social',    labelKey: 'tabSocial' },
@@ -871,6 +1023,159 @@ const socialLoading = ref(false)
 const socialMessage = ref('')
 const socialError   = ref('')
 
+// ── Desktop licences ────────────────────────────────────────────────────────
+
+const licSettings       = ref({})
+const licMaxDevices     = ref(2)
+const licDownload       = reactive({
+  version: '', installer_url: '', sha256: '', size_mb: '', released_at: '',
+  release_notes: '', source_url: '', upstream_url: '',
+})
+const licPrice          = reactive({ amount: '', currency: 'USD', interval: 'month' })
+const licManifestText   = ref('')
+const licDevices        = ref([])
+const licDeviceQuery    = ref('')
+const licIncludeRevoked = ref(false)
+const licLoading        = ref(false)
+const licMessage        = ref('')
+const licError          = ref('')
+
+const licFlash = (msg, isError = false) => {
+  licMessage.value = isError ? '' : msg
+  licError.value   = isError ? msg : ''
+}
+
+const formatLicDate = (iso) => (iso ? new Date(iso).toLocaleString() : '—')
+
+const applyLicenseSettings = (data) => {
+  licSettings.value     = data || {}
+  licMaxDevices.value   = data?.max_devices ?? 2
+  Object.assign(licDownload, data?.download || {})
+  if (licDownload.size_mb == null) licDownload.size_mb = ''
+  licManifestText.value = JSON.stringify(data?.models_manifest || {}, null, 2)
+}
+
+const loadLicenseSettings = async () => {
+  try {
+    const res = await getLicenseSettings()
+    applyLicenseSettings(res.data)
+  } catch (err) {
+    licFlash(err.message || t('admin.licLoadFailed'), true)
+  }
+}
+
+const loadDesktopPrice = async () => {
+  try {
+    const res = await listAdminTiers()
+    tiers.value = res.data?.tiers || []
+    const flags = tiers.value.find(tier => tier.tier_code === 'desktop')?.feature_flags || {}
+    licPrice.amount   = flags.price_amount ?? ''
+    licPrice.currency = flags.price_currency || 'USD'
+    licPrice.interval = flags.price_interval || 'month'
+  } catch {
+    // the tiers tab shows its own error
+  }
+}
+
+const loadLicenseDevices = async () => {
+  try {
+    const res = await listLicenseDevices({
+      q: licDeviceQuery.value,
+      include_revoked: licIncludeRevoked.value ? '1' : '0',
+    })
+    licDevices.value = res.data?.devices || []
+  } catch (err) {
+    licFlash(err.message || t('admin.licLoadFailed'), true)
+  }
+}
+
+const loadLicenseAll = () => {
+  licFlash('')
+  loadLicenseSettings()
+  loadDesktopPrice()
+  loadLicenseDevices()
+}
+
+const withLicenseLoading = async (fn) => {
+  licLoading.value = true
+  licFlash('')
+  try {
+    await fn()
+  } catch (err) {
+    licFlash(err.message || t('admin.saveFailed'), true)
+  } finally {
+    licLoading.value = false
+  }
+}
+
+const saveLicenseMaxDevices = () => withLicenseLoading(async () => {
+  const res = await updateLicenseSettings({ max_devices: licMaxDevices.value })
+  applyLicenseSettings(res.data)
+  licFlash(t('admin.savedConfirm'))
+})
+
+const saveDesktopPrice = () => withLicenseLoading(async () => {
+  const flags = { ...(tiers.value.find(tier => tier.tier_code === 'desktop')?.feature_flags || {}) }
+  if (licPrice.amount === '' || licPrice.amount == null) {
+    delete flags.price_amount
+  } else {
+    flags.price_amount = Number(licPrice.amount)
+  }
+  flags.price_currency = (licPrice.currency || 'USD').toUpperCase()
+  flags.price_interval = licPrice.interval
+  await updateAdminTier('desktop', { feature_flags: flags })
+  await loadDesktopPrice()
+  licFlash(t('admin.savedConfirm'))
+})
+
+const saveDownloadInfo = () => withLicenseLoading(async () => {
+  await updateDownloadInfo({ ...licDownload })
+  await loadLicenseSettings()
+  licFlash(t('admin.savedConfirm'))
+})
+
+const saveModelsManifest = () => withLicenseLoading(async () => {
+  let manifest
+  try {
+    manifest = JSON.parse(licManifestText.value)
+  } catch {
+    throw new Error(t('admin.flagsJsonError'))
+  }
+  await updateLicenseModels({ manifest })
+  await loadLicenseSettings()
+  licFlash(t('admin.savedConfirm'))
+})
+
+const resetModelsManifest = () => {
+  if (!window.confirm(t('admin.licConfirmReset'))) return
+  withLicenseLoading(async () => {
+    await updateLicenseModels({ reset: true })
+    await loadLicenseSettings()
+    licFlash(t('admin.savedConfirm'))
+  })
+}
+
+const revokeLicenseDevice = (device) => {
+  if (!window.confirm(t('admin.licConfirmRevoke', { name: device.device_name || device.device_id, user: device.username }))) return
+  withLicenseLoading(async () => {
+    await revokeLicenseDeviceApi(device.id)
+    await loadLicenseDevices()
+    licFlash(t('admin.licRevoked'))
+  })
+}
+
+const editUserDeviceLimit = (device) => {
+  const current = licSettings.value.user_overrides?.[device.user_id] ?? ''
+  const input = window.prompt(t('admin.licUserLimitPrompt', { user: device.username, n: licSettings.value.max_devices }), String(current))
+  if (input === null) return
+  const value = input.trim() === '' ? null : Number(input.trim())
+  withLicenseLoading(async () => {
+    await setUserMaxDevices(device.user_id, value)
+    await loadLicenseSettings()
+    licFlash(t('admin.savedConfirm'))
+  })
+}
+
 // Auto-load tab data when switching
 watch(activeTab, (tab) => {
   if (tab === 'dashboard') loadDashboard()
@@ -880,6 +1185,7 @@ watch(activeTab, (tab) => {
   if (tab === 'models')    loadPlatformModels()
   if (tab === 'versions')  loadVersions()
   if (tab === 'social')    loadSocialLinks()
+  if (tab === 'license')   loadLicenseAll()
 })
 
 // ── Login ────────────────────────────────────────────────────────────────────
@@ -1910,5 +2216,27 @@ input, select {
   .stat-grid     { grid-template-columns: repeat(2, 1fr); }
   .tab-bar       { width: 100%; overflow-x: auto; }
   .tab-btn       { flex: none; white-space: nowrap; }
+}
+/* Desktop licences */
+.lic-key { word-break: break-all; font-size: 12px; }
+.lic-save { flex: none; min-width: 96px; }
+.lic-block { margin-top: 18px; }
+.lic-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lic-form .lic-wide { grid-column: 1 / -1; }
+.lic-currency { width: 70px; }
+.lic-interval { width: 90px; }
+.lic-device-filter { margin-bottom: 12px; align-items: center; }
+.lic-device-filter .setting-input { flex: 1 1 240px; }
+.lic-table-wrap { overflow-x: auto; }
+.lic-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.lic-table th, .lic-table td { padding: 8px 10px; border-bottom: 1px solid #e3e3dc; text-align: left; vertical-align: top; }
+.lic-table th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #666; }
+.lic-revoked td { color: #999; }
+.lic-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.lic-actions .action-btn { width: auto; white-space: nowrap; padding: 0 10px; }
+.lic-table .pill { white-space: nowrap; }
+.lic-btn-row { display: flex; gap: 8px; margin-top: 10px; }
+@media (max-width: 640px) {
+  .lic-form { grid-template-columns: 1fr; }
 }
 </style>

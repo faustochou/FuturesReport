@@ -10,6 +10,17 @@
         <button class="gate-btn" @click="router.push('/')">{{ $t('launch.loginBtn') }}</button>
       </div>
 
+      <!-- 網站不再提供模擬：引導下載桌面版，既有專案仍可查看 -->
+      <template v-else-if="!siteMode.webSimulationEnabled">
+        <div class="gate-box desktop-box">
+          <div class="gate-icon">⇩</div>
+          <h2 class="gate-title">{{ $t('launch.desktopTitle') }}</h2>
+          <p class="gate-desc">{{ $t('launch.desktopDesc') }}</p>
+          <button class="gate-btn gate-btn--primary" @click="router.push('/download')">{{ $t('launch.desktopBtn') }}</button>
+        </div>
+        <HistoryDatabase />
+      </template>
+
       <!-- Gate: logged in but no active subscription -->
       <div v-else-if="!hasActiveSubscription" class="gate-box">
         <div class="gate-icon gate-icon--lock">◈</div>
@@ -127,6 +138,7 @@
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { authState, saveLlmConfig, selectPlatformModel } from '../store/auth'
+import { hasDesktopEntitlement, loadSiteMode, siteMode } from '../store/siteMode'
 import HistoryDatabase from '../components/HistoryDatabase.vue'
 
 const router = useRouter()
@@ -137,11 +149,9 @@ const loading = ref(false)
 const isDragOver = ref(false)
 const fileInput = ref(null)
 
-const hasActiveSubscription = computed(() => {
-  const sub = authState.user?.subscription
-  if (!sub) return false
-  return sub.status === 'active' && ['lite', 'premium', 'pro'].includes(sub.tier_code)
-})
+loadSiteMode()
+
+const hasActiveSubscription = computed(() => hasDesktopEntitlement(authState.user))
 
 const canSubmit = computed(() =>
   formData.value.simulationRequirement.trim() !== '' && files.value.length > 0
@@ -265,6 +275,10 @@ const startSimulation = () => {
   padding: 60px 40px;
   text-align: center;
   margin-top: 40px;
+}
+
+.desktop-box {
+  margin-bottom: 40px;
 }
 
 .gate-icon {

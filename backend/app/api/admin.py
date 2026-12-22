@@ -502,3 +502,126 @@ def delete_platform_model(model_id: int):
     except LookupError as exc:
         return jsonify({"success": False, "error": str(exc)}), 404
     return jsonify({"success": True, "data": {}})
+
+
+# ---------------------------------------------------------------------------
+# Desktop licences — devices, device limits, model manifest, installer info
+# ---------------------------------------------------------------------------
+
+def _license_settings_payload():
+    from ..services import license_service as lic
+    from ..services.site_mode import web_simulation_enabled
+    try:
+        public_key = lic.public_key_b64()
+    except lic.LicenseError:
+        public_key = None
+    return {
+        "max_devices": lic.get_default_max_devices(),
+        "user_overrides": lic.list_license_overrides(),
+        "signing_configured": public_key is not None,
+        "public_key": public_key,
+        "models_manifest": lic.get_models_manifest(),
+        "default_models_manifest": lic.default_models_manifest(),
+        "download": lic.get_download_info(),
+        "web_simulation_enabled": web_simulation_enabled(),
+    }
+
+
+@admin_bp.route("/license/settings", methods=["GET"])
+@require_admin
+def get_license_settings():
+    return jsonify({"success": True, "data": _license_settings_payload()})
+
+
+@admin_bp.route("/license/settings", methods=["PUT"])
+@require_admin
+def update_license_settings():
+    """Update the site-wide default device limit: {max_devices}."""
+    from ..services import license_service as lic
+    data = request.get_json() or {}
+    if "max_devices" not in data:
+        return jsonify({"success": False, "error": "沒有可更新的欄位"}), 400
+    try:
+        lic.set_default_max_devices(data["max_devices"])
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "data": _license_settings_payload()})
+
+
+@admin_bp.route("/license/models", methods=["PUT"])
+@require_admin
+def update_license_models():
+    """Replace the model manifest: {manifest: {...}}, or {reset: true} for defaults."""
+    from ..services import license_service as lic
+    data = request.get_json() or {}
+    try:
+        if data.get("reset"):
+            manifest = lic.set_models_manifest(None)
+        elif "manifest" in data:
+            manifest = lic.set_models_manifest(data["manifest"])
+        else:
+            return jsonify({"success": False, "error": "沒有可更新的欄位"}), 400
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "data": {"models_manifest": manifest}})
+
+
+@admin_bp.route("/license/download", methods=["PUT"])
+@require_admin
+def update_download_info():
+    """Installer version / URL / checksum / release notes / source-code links."""
+    from ..services import license_service as lic
+    data = request.get_json() or {}
+    try:
+        info = lic.set_download_info(data)
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "data": {"download": info}})
+
+
+@admin_bp.route("/license/devices", methods=["GET"])
+@require_admin
+def list_license_devices():
+    from ..services import license_service as lic
+    include_revoked = request.args.get("include_revoked", "1") not in ("0", "false")
+    devices = lic.list_all_devices(
+        include_revoked=include_revoked,
+        query=request.args.get("q", ""),
+    )
+    return jsonify({"success": True, "data": {"devices": devices}})
+
+
+@admin_bp.route("/license/devices/<int:activation_id>/revoke", methods=["POST"])
+@require_admin
+def revoke_license_device(activation_id: int):
+    """Force-revoke a device: its next refresh fails with DEVICE_REVOKED."""
+    from ..services import license_service as lic
+    try:
+        device = lic.revoke_device(activation_id, by="admin")
+    except LookupError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 404
+    return jsonify({"success": True, "data": {"device": device}})
+
+
+@admin_bp.route("/license/users/<user_id>/max-devices", methods=["PUT"])
+@require_admin
+def set_user_max_devices(user_id: str):
+    """Per-user device limit override: {max_devices: int | null}. null = site default."""
+    from ..services import license_service as lic
+    data = request.get_json() or {}
+    if "max_devices" not in data:
+        return jsonify({"success": False, "error": "max_devices 為必填欄位"}), 400
+    try:
+        value = lic.set_user_max_devices(user_id, data["max_devices"])
+    except LookupError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({
+        "success": True,
+        "data": {
+            "user_id": user_id,
+            "max_devices": value,
+            "effective_max_devices": value or lic.get_default_max_devices(),
+        },
+    })
