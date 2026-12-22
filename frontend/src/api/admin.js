@@ -87,3 +87,13 @@ export const refundUser = (id, reason) => adminService.post(`/api/admin/users/${
 // Site settings – social links
 export const getAdminSocialLinks   = ()     => adminService.get('/api/admin/settings/social')
 export const updateAdminSocialLinks = (data) => adminService.put('/api/admin/settings/social', data)
+
+// Desktop licences (devices, device limits, model manifest, installer info)
+export const getLicenseSettings     = ()             => adminService.get('/api/admin/license/settings')
+export const updateLicenseSettings  = (data)         => adminService.put('/api/admin/license/settings', data)
+export const updateLicenseModels    = (data)         => adminService.put('/api/admin/license/models', data)
+export const updateDownloadInfo     = (data)         => adminService.put('/api/admin/license/download', data)
+export const listLicenseDevices     = (params)       => adminService.get('/api/admin/license/devices', { params })
+export const revokeLicenseDeviceApi = (id)           => adminService.post(`/api/admin/license/devices/${id}/revoke`)
+export const setUserMaxDevices      = (userId, max_devices) =>
+  adminService.put(`/api/admin/license/users/${userId}/max-devices`, { max_devices })

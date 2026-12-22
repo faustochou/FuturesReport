@@ -10,7 +10,9 @@ import SubscriptionView from '../views/SubscriptionView.vue'
 import SimulateLaunchView from '../views/SimulateLaunchView.vue'
 import PrivacyPolicyView from '../views/PrivacyPolicyView.vue'
 import FreeApplicationView from '../views/FreeApplicationView.vue'
+import DownloadView from '../views/DownloadView.vue'
 import { authState } from '../store/auth'
+import { hasDesktopEntitlement, loadSiteMode } from '../store/siteMode'
 
 const routes = [
   {
@@ -22,6 +24,11 @@ const routes = [
     path: '/subscription',
     name: 'Subscription',
     component: SubscriptionView
+  },
+  {
+    path: '/download',
+    name: 'Download',
+    component: DownloadView
   },
   {
     path: '/launch',
@@ -81,7 +88,7 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   // Block non-admin users from /admin
   if (to.name === 'Admin') {
     const isAdmin = authState.user?.is_admin
@@ -100,9 +107,9 @@ router.beforeEach((to, _from, next) => {
       next({ path: '/' })
       return
     }
-    const sub = authState.user?.subscription
-    const hasActiveSub = sub?.status === 'active' && ['lite', 'premium', 'pro'].includes(sub?.tier_code)
-    if (!hasActiveSub) {
+    // 網站不再提供模擬時，/launch 只剩既有專案清單（唯讀），登入即可查看
+    const mode = await loadSiteMode()
+    if (mode.webSimulationEnabled && !hasDesktopEntitlement(authState.user)) {
       next({ path: '/subscription' })
       return
     }

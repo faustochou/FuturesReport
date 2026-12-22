@@ -38,7 +38,7 @@ def subscription_status():
         "data": {
             "subscription": sub,
             "active_tier": active_tier,
-            "available_tiers": [t for t in tiers if t["is_available"]],
+            "available_tiers": [t for t in tiers if svc.is_purchasable(t)],
         },
     })
 
@@ -49,7 +49,8 @@ def subscription_status():
 
 @subscription_bp.route("/tiers", methods=["GET"])
 def public_tiers():
-    """Which plans are currently open for purchase. No stripe ids, no flags."""
+    """Which plans are currently open for purchase. No stripe ids, no flags.
+    Only the desktop plan can be open; legacy tiers are listed as closed."""
     tiers = svc.get_all_tiers()
     return jsonify({
         "success": True,
@@ -58,7 +59,9 @@ def public_tiers():
                 {
                     "tier_code": t["tier_code"],
                     "display_name": t["display_name"],
-                    "is_available": bool(t["is_available"]) and bool(t["stripe_price_id"]),
+                    "is_available": svc.is_purchasable(t),
+                    "is_legacy": t["tier_code"] in svc.LEGACY_TIERS,
+                    "price": svc.public_price(t),
                 }
                 for t in tiers
             ]

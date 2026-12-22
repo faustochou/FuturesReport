@@ -31,45 +31,53 @@
       </button>
     </section>
 
-    <!-- Pricing cards -->
-    <section class="pricing-grid">
+    <!-- 舊方案（Lite / Premium / Pro）用戶：期內可使用桌面版 -->
+    <div v-if="isLegacyPlan" class="banner legacy-banner">
+      {{ legacyEntitled
+        ? $t('subscription.legacyNotice', { plan: activeTier?.display_name ?? currentSub.tier_code, date: formatDate(currentSub.current_period_end) })
+        : $t('subscription.legacyExpired', { plan: activeTier?.display_name ?? currentSub.tier_code }) }}
+    </div>
+
+    <!-- Single desktop plan -->
+    <section class="pricing-grid single-plan">
       <article
-        v-for="plan in plans"
-        :key="plan.code"
         class="pricing-card"
         :class="{
-          'featured-card': isOpen(plan) && plan.featured,
-          'disabled-card': !isOpen(plan),
-          'current-card': isCurrent(plan),
+          'featured-card': planOpen,
+          'disabled-card': !planOpen,
+          'current-card': isCurrentDesktop,
         }"
       >
         <div class="plan-header">
-          <p class="eyebrow" :class="{ 'coming-soon-tag': !isOpen(plan) }">
-            <template v-if="!isOpen(plan)">{{ $t('subscription.comingSoon') }}</template>
-            <template v-else-if="plan.eyebrowKey">{{ $t(plan.eyebrowKey) }}</template>
-            <template v-else>&nbsp;</template>
+          <p class="eyebrow" :class="{ 'coming-soon-tag': !planOpen }">
+            {{ planOpen ? $t('subscription.desktopTag') : $t('subscription.comingSoon') }}
           </p>
-          <h2>{{ plan.name }}</h2>
-          <p v-if="plan.price" class="plan-price" :class="{ 'plan-price--dim': !isOpen(plan) }">
-            {{ plan.price }} <span class="period">{{ $t('subscription.perMonth') }}</span>
+          <h2>{{ $t('subscription.desktopName') }}</h2>
+          <p v-if="priceText" class="plan-price" :class="{ 'plan-price--dim': !planOpen }">
+            {{ priceText }} <span class="period">{{ periodText }}</span>
           </p>
-          <p v-else class="plan-price plan-price--dim">{{ $t('subscription.proPrice') }}</p>
+          <p v-else class="plan-price plan-price--dim">{{ $t('subscription.priceAtCheckout') }}</p>
         </div>
 
-        <ul class="plan-features" :class="{ 'dim-features': !isOpen(plan) }">
-          <li v-for="key in plan.features" :key="key">✓ {{ $t(`subscription.${key}`) }}</li>
+        <ul class="plan-features" :class="{ 'dim-features': !planOpen }">
+          <li>✓ {{ $t('subscription.desktopF1') }}</li>
+          <li>✓ {{ $t('subscription.desktopF2') }}</li>
+          <li>✓ {{ $t('subscription.desktopF3') }}</li>
+          <li>✓ {{ $t('subscription.desktopF4', { n: maxDevices }) }}</li>
+          <li>✓ {{ $t('subscription.desktopF5', { days: offlineDays }) }}</li>
+          <li>✓ {{ $t('subscription.desktopF6') }}</li>
         </ul>
 
-        <template v-if="isOpen(plan)">
+        <template v-if="planOpen">
           <button
             class="primary-btn"
             type="button"
-            :disabled="!isLoggedIn || !!checkoutLoading || isCurrent(plan)"
-            @click="choosePlan(plan)"
+            :disabled="!isLoggedIn || !!checkoutLoading || isCurrentDesktop"
+            @click="choosePlan"
           >
-            <span v-if="checkoutLoading === plan.code">{{ $t('subscription.redirecting') }}</span>
+            <span v-if="checkoutLoading">{{ $t('subscription.redirecting') }}</span>
             <span v-else-if="!isLoggedIn">{{ $t('subscription.loginFirst') }}</span>
-            <span v-else-if="isCurrent(plan)">{{ $t('subscription.currentPlanBtn') }}</span>
+            <span v-else-if="isCurrentDesktop">{{ $t('subscription.currentPlanBtn') }}</span>
             <span v-else-if="viaPortal">{{ $t('subscription.switchPlanBtn') }}</span>
             <span v-else>{{ $t('subscription.subscribeBtn') }}</span>
           </button>
@@ -79,26 +87,13 @@
           </p>
         </template>
         <button v-else class="disabled-btn" type="button" disabled>{{ $t('subscription.comingSoon') }}</button>
+
+        <button class="text-link download-link" type="button" @click="router.push('/download')">
+          {{ $t('subscription.goDownload') }}
+        </button>
       </article>
     </section>
     <p v-if="subError" class="error-text plan-error">{{ subError }}</p>
-
-    <!-- Models provided by this site (Premium / Pro / admin only) -->
-    <section v-if="authState.user?.can_use_platform_models" class="platform-card">
-      <p class="eyebrow">{{ $t('subscription.platformModelsTitle') }}</p>
-      <p class="platform-desc">{{ $t('subscription.platformModelsDesc') }}</p>
-      <ul v-if="authState.platformModels.length" class="platform-list">
-        <li v-for="m in authState.platformModels" :key="m.id">
-          <strong>{{ m.label }}</strong>
-          <span class="platform-meta">{{ m.provider_label }} · {{ m.model }}</span>
-          <span v-if="authState.user.platform_model?.id === m.id" class="platform-badge">
-            {{ $t('subscription.platformModelInUse') }}
-          </span>
-        </li>
-      </ul>
-      <p v-else class="platform-desc">{{ $t('subscription.platformModelsEmpty') }}</p>
-      <p v-if="authState.platformModels.length" class="platform-desc">{{ $t('subscription.platformModelsHow') }}</p>
-    </section>
   </main>
 </template>
 
@@ -106,41 +101,31 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { authState, loadPlatformModels } from '../store/auth'
+import { authState } from '../store/auth'
+import { hasDesktopEntitlement, LEGACY_TIERS } from '../store/siteMode'
 import {
   getPublicTiers,
   getSubscriptionStatus,
   createCheckoutSession,
   createPortalSession,
 } from '../api/subscription'
+import { getDownloadInfo } from '../api/license'
 
 const router = useRouter()
 const route  = useRoute()
 const { t, locale } = useI18n()
 
-// Plan cards. Lite/Premium are open for purchase only when the admin has enabled
-// the tier AND set its Stripe price (GET /api/subscription/tiers); Pro is
-// contact-only and always shown as coming soon.
-const plans = [
-  {
-    code: 'lite', name: 'Lite', price: '$9', featured: true, eyebrowKey: 'subscription.mostPopular',
-    features: ['liteF1', 'liteF2', 'liteF3', 'liteF4'],
-  },
-  {
-    code: 'premium', name: 'Premium', price: '$29', eyebrowKey: 'subscription.premiumTag',
-    features: ['premiumF1', 'premiumF2', 'premiumF3', 'premiumF4', 'premiumF5', 'premiumF6'],
-  },
-  {
-    code: 'pro', name: 'Pro', price: '', contactOnly: true,
-    features: ['proF1', 'proF2', 'proF3', 'proF4', 'proF5'],
-  },
-]
+// 網站只販售單一的桌面版方案（desktop）。Lite / Premium / Pro 已停止新購，
+// 既有訂閱照常續到期，期內可使用桌面版。
+const DESKTOP = 'desktop'
 
-const openTiers = ref({ lite: true })
-const isOpen = (plan) => !plan.contactOnly && !!openTiers.value[plan.code]
+const desktopTier = ref(null)            // { is_available, price } from GET /api/subscription/tiers
+const planOpen    = computed(() => !!desktopTier.value?.is_available)
+const maxDevices  = ref(2)
+const offlineDays = ref(7)
 
-const isLoggedIn    = computed(() => !!authState.token)
-const checkoutLoading = ref('')
+const isLoggedIn      = computed(() => !!authState.token)
+const checkoutLoading = ref(false)
 const portalLoading   = ref(false)
 const subError        = ref('')
 const currentSub      = ref(null)
@@ -150,19 +135,43 @@ const checkoutResult  = computed(() => route.query.checkout || '')
 const hasLiveSub = computed(() =>
   !!currentSub.value && ['active', 'trialing'].includes(currentSub.value.status)
 )
-const isCurrent = (plan) => hasLiveSub.value && currentSub.value.tier_code === plan.code
+const isCurrentDesktop = computed(() => hasLiveSub.value && currentSub.value.tier_code === DESKTOP)
+const isLegacyPlan = computed(() => hasLiveSub.value && LEGACY_TIERS.includes(currentSub.value.tier_code))
+const legacyEntitled = computed(() => isLegacyPlan.value && hasDesktopEntitlement({ subscription: currentSub.value }))
 // A Stripe-billed subscriber changes plan in the billing portal (a second checkout
 // would bill them twice); admin-granted plans have no Stripe subscription.
 const viaPortal = computed(() => hasLiveSub.value && !!currentSub.value.stripe_subscription_id)
 
+const priceText = computed(() => {
+  const price = desktopTier.value?.price
+  if (!price) return ''
+  const lang = locale.value === 'en' ? 'en-US' : locale.value === 'zh' ? 'zh-CN' : 'zh-TW'
+  try {
+    return new Intl.NumberFormat(lang, { style: 'currency', currency: price.currency }).format(price.amount)
+  } catch {
+    return `${price.currency} ${price.amount}`
+  }
+})
+const periodText = computed(() =>
+  desktopTier.value?.price?.interval === 'year' ? t('subscription.perYear') : t('subscription.perMonth')
+)
+
 const loadTiers = async () => {
   try {
     const res = await getPublicTiers()
-    const map = {}
-    for (const tier of res.data?.tiers || []) map[tier.tier_code] = !!tier.is_available
-    openTiers.value = map
+    desktopTier.value = (res.data?.tiers || []).find(tier => tier.tier_code === DESKTOP) || null
   } catch {
-    // keep the default (Lite open) if the plan list cannot be fetched
+    desktopTier.value = null
+  }
+}
+
+const loadLicenseInfo = async () => {
+  try {
+    const res = await getDownloadInfo()
+    maxDevices.value  = res.data?.max_devices || 2
+    offlineDays.value = res.data?.offline_days || 7
+  } catch {
+    // keep defaults
   }
 }
 
@@ -177,20 +186,20 @@ const loadStatus = async () => {
   }
 }
 
-const choosePlan = (plan) => (viaPortal.value ? goPortal() : subscribe(plan.code))
+const choosePlan = () => (viaPortal.value ? goPortal() : subscribe())
 
-const subscribe = async (tierCode) => {
+const subscribe = async () => {
   if (!isLoggedIn.value) return
   subError.value        = ''
-  checkoutLoading.value = tierCode
+  checkoutLoading.value = true
   try {
-    const res = await createCheckoutSession(tierCode)
+    const res = await createCheckoutSession(DESKTOP)
     const url = res.data?.checkout_url
     if (url) window.location.href = url
   } catch (err) {
     subError.value = err.message || t('subscription.checkoutError')
   } finally {
-    checkoutLoading.value = ''
+    checkoutLoading.value = false
   }
 }
 
@@ -226,8 +235,8 @@ const formatDate = (iso) => {
 
 onMounted(async () => {
   loadTiers()
+  loadLicenseInfo()
   await loadStatus()
-  loadPlatformModels()
 })
 </script>
 
@@ -279,6 +288,10 @@ onMounted(async () => {
 
 .success-banner { background: #f1faf6; border-color: #1a936f; color: #116249; }
 .cancel-banner  { background: #fdf6ec; border-color: #c97c2e; color: #7a4a10; }
+.legacy-banner  { background: #f3f6fb; border-color: #3b5b8c; color: #23395d; font-weight: 600; line-height: 1.6; }
+
+.pricing-grid.single-plan { max-width: 520px; grid-template-columns: 1fr; }
+.download-link { align-self: center; font-size: 13px; }
 
 /* Current subscription */
 .current-sub-card {
@@ -434,54 +447,9 @@ onMounted(async () => {
 
 .plan-error { text-align: center; margin: 16px 32px 0; }
 
-/* Models provided by this site */
-.platform-card {
-  display: grid;
-  gap: 10px;
-  width: calc(100% - 64px);
-  max-width: 1020px;
-  margin: 32px auto 0;
-  padding: 20px 24px;
-  border: 1px solid #111;
-  background: #fff;
-}
-
-.platform-desc { margin: 0; font-size: 13px; color: #555; line-height: 1.6; }
-
-.platform-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 8px;
-}
-
-.platform-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border: 1px solid #ddd;
-  font-size: 13px;
-}
-
-.platform-meta { color: #666; font-size: 12px; }
-
-.platform-badge {
-  margin-left: auto;
-  padding: 2px 8px;
-  border: 1px solid #1a936f;
-  background: #f1faf6;
-  color: #116249;
-  font-size: 11px;
-  font-weight: 800;
-}
-
 @media (max-width: 640px) {
   .sub-hero    { padding: 32px 16px 24px; }
   .pricing-grid { padding: 0 16px; }
-  .platform-card { width: calc(100% - 32px); }
   .plan-error { margin: 16px 16px 0; }
   .current-sub-card { flex-direction: column; align-items: flex-start; }
 }

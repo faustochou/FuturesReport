@@ -51,6 +51,42 @@ def get_stripe_settings_summary() -> Dict[str, Any]:
 # Tier helpers
 # ---------------------------------------------------------------------------
 
+# 網站改為桌面版訂閱後只販售單一方案。lite / premium / pro 停止新購（即使後台
+# 誤把 is_available 打開也不能結帳）；既有訂閱照常續到期，期內可取得桌面授權
+# （見 license_service.is_subscription_active）。
+DESKTOP_TIER = "desktop"
+PURCHASABLE_TIERS = frozenset({DESKTOP_TIER})
+LEGACY_TIERS = frozenset({"lite", "premium", "pro"})
+
+
+def is_purchasable(tier: Optional[Dict[str, Any]]) -> bool:
+    """Open for new checkout: the desktop plan, switched on, with a price id."""
+    return bool(
+        tier
+        and tier["tier_code"] in PURCHASABLE_TIERS
+        and tier["is_available"]
+        and tier["stripe_price_id"]
+    )
+
+
+def public_price(tier: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Display price set by the admin in the tier's feature_flags
+    (price_amount / price_currency / price_interval). Stripe stays the source
+    of truth for what is actually charged; this is only for the pricing page."""
+    flags = tier.get("feature_flags") or {}
+    amount = flags.get("price_amount")
+    if amount in (None, ""):
+        return None
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        return None
+    return {
+        "amount": amount,
+        "currency": str(flags.get("price_currency") or "USD").upper(),
+        "interval": str(flags.get("price_interval") or "month"),
+    }
+
 def get_all_tiers() -> List[Dict[str, Any]]:
     with get_db() as db:
         rows = db.execute(
@@ -205,7 +241,7 @@ def check_feature(user_id: str, feature_key: str) -> bool:
 # here (rather than a per-tier feature_flag) because this should default to
 # "on" for every paid tier — unlike check_feature's opt-in flags, which
 # default to off until an admin sets them on a tier.
-DELETE_HISTORY_ALLOWED_TIERS = {"lite", "premium", "pro"}
+DELETE_HISTORY_ALLOWED_TIERS = {"desktop", "lite", "premium", "pro"}
 
 
 def can_delete_history(user: Optional[Dict[str, Any]]) -> bool:
@@ -247,6 +283,10 @@ def create_checkout_session(
     tier = get_tier(tier_code)
     if tier is None:
         raise ValueError(f"未知方案：{tier_code}")
+    if tier_code not in PURCHASABLE_TIERS:
+        raise ValueError(
+            f"方案「{tier['display_name']}」已停止新購，請改訂閱桌面版方案。"
+        )
     if not tier["is_available"]:
         raise ValueError(
             f"方案「{tier['display_name']}」尚未開放，敬請期待。"

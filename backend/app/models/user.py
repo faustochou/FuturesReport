@@ -181,6 +181,7 @@ def _orm_to_dict(user: User) -> Dict[str, Any]:
             "status": sub.status,
             "stripe_subscription_id": sub.stripe_subscription_id,
             "stripe_customer_id": sub.stripe_customer_id,
+            "current_period_end": _dt(sub.current_period_end),
         } if sub else None,
     }
 
@@ -330,7 +331,14 @@ class UserManager:
                 "updated_at": llm_config.get("updated_at"),
             } if llm_config else None,
             "subscription": sub,
+            # 是否可啟用桌面版（desktop 方案，或期內的舊方案）
+            "desktop_entitled": cls._desktop_entitled(sub),
         }
+
+    @classmethod
+    def _desktop_entitled(cls, sub: Optional[Dict[str, Any]]) -> bool:
+        from ..services import license_service
+        return license_service.is_subscription_dict_active(sub)
 
     @classmethod
     def _can_use_platform_models(cls, user: Dict[str, Any]) -> bool:
@@ -679,6 +687,9 @@ class UserManager:
                 if user.subscription:
                     user.subscription.tier_code = tier_code
                     user.subscription.status = "active"
+                    # 後台手動授予沒有到期日；清掉舊的 Stripe 期限，否則過期的
+                    # current_period_end 會讓桌面授權判定為失效
+                    user.subscription.current_period_end = None
                     user.subscription.updated_at = now
                 else:
                     new_sub = UserSubscription(

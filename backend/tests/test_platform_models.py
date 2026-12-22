@@ -273,30 +273,44 @@ def test_delete_model_clears_selection(client, admin, premium_user, model):
 # Plan data
 # ---------------------------------------------------------------------------
 
-def test_seeded_plans_drop_agent_cap_and_premium_keeps_10_sims(client, admin):
+def test_seeded_plans_drop_agent_cap_and_monthly_sim_limit(client, admin):
     resp = client.get("/api/admin/subscription/tiers", headers=_h(admin["token"]))
     tiers = {t["tier_code"]: t for t in resp.get_json()["data"]["tiers"]}
     for t in tiers.values():
         assert "max_agents" not in t["feature_flags"]
-    assert tiers["lite"]["feature_flags"]["sim_runs_per_month"] == 10
-    assert tiers["premium"]["feature_flags"]["sim_runs_per_month"] == 10
+        # 模擬改在桌面版執行，每月 10 次的限制已取消
+        assert "sim_runs_per_month" not in t["feature_flags"]
     assert tiers["premium"]["feature_flags"]["platform_models"] is True
+    # 只有 desktop 方案開放新購
+    assert tiers["desktop"]["is_available"] is True
+    for code in ("lite", "premium", "pro"):
+        assert tiers[code]["is_available"] is False
 
 
 def test_public_tiers_requires_price_id_to_be_open(client, admin):
     h = _h(admin["token"])
-    client.put("/api/admin/subscription/tiers/premium", headers=h,
+    client.put("/api/admin/subscription/tiers/desktop", headers=h,
                json={"is_available": True, "stripe_price_id": ""})
+    tiers = client.get("/api/subscription/tiers").get_json()["data"]["tiers"]
+    desktop = next(t for t in tiers if t["tier_code"] == "desktop")
+    assert desktop["is_available"] is False
+    assert "stripe_price_id" not in desktop
+
+    client.put("/api/admin/subscription/tiers/desktop", headers=h,
+               json={"stripe_price_id": "price_test_desktop"})
+    tiers = client.get("/api/subscription/tiers").get_json()["data"]["tiers"]
+    desktop = next(t for t in tiers if t["tier_code"] == "desktop")
+    assert desktop["is_available"] is True
+
+
+def test_legacy_tiers_stay_closed_even_if_admin_opens_them(client, admin):
+    h = _h(admin["token"])
+    client.put("/api/admin/subscription/tiers/premium", headers=h,
+               json={"is_available": True, "stripe_price_id": "price_test_premium"})
     tiers = client.get("/api/subscription/tiers").get_json()["data"]["tiers"]
     premium = next(t for t in tiers if t["tier_code"] == "premium")
     assert premium["is_available"] is False
-    assert "stripe_price_id" not in premium
-
-    client.put("/api/admin/subscription/tiers/premium", headers=h,
-               json={"stripe_price_id": "price_test_premium"})
-    tiers = client.get("/api/subscription/tiers").get_json()["data"]["tiers"]
-    premium = next(t for t in tiers if t["tier_code"] == "premium")
-    assert premium["is_available"] is True
+    assert premium["is_legacy"] is True
 
 
 # ---------------------------------------------------------------------------

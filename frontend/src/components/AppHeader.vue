@@ -9,6 +9,9 @@
 
       <!-- 右側功能區（桌機：始終可見） -->
       <div class="header-right">
+        <a class="nav-link" :class="{ active: route.path === '/download' }" href="/download" @click.prevent="router.push('/download')">
+          {{ t('download.navLink') }}
+        </a>
         <a class="nav-link" :class="{ active: route.path === '/subscription' }" href="/subscription" @click.prevent="router.push('/subscription')">
           {{ t('auth.subscriptionLink') }}
         </a>
@@ -33,6 +36,11 @@
     <!-- 手機展開選單（獨立於 header-inner，避免 overflow 截裁子選單） -->
     <Transition name="menu-slide">
       <div v-if="mobileOpen" class="mobile-menu">
+        <div class="mobile-menu-item">
+          <a class="nav-link" :class="{ active: route.path === '/download' }" href="/download" @click.prevent="goTo('/download')">
+            {{ t('download.navLink') }}
+          </a>
+        </div>
         <div class="mobile-menu-item">
           <a class="nav-link" :class="{ active: route.path === '/subscription' }" href="/subscription" @click.prevent="goSubscription">
             {{ t('auth.subscriptionLink') }}
@@ -64,10 +72,12 @@ const { t } = useI18n()
 /* 手機展開狀態 */
 const mobileOpen = ref(false)
 
-const goSubscription = () => {
+const goTo = (path) => {
   mobileOpen.value = false
-  router.push('/subscription')
+  router.push(path)
 }
+
+const goSubscription = () => goTo('/subscription')
 </script>
 
 <style scoped>

@@ -13,6 +13,16 @@ from ..db.models import SiteSettings
 SOCIAL_KEYS = ["social_facebook", "social_x", "social_instagram", "social_threads", "social_github"]
 
 
+@settings_bp.route("/site-mode", methods=["GET"])
+def get_site_mode():
+    """Whether the website still runs simulations (otherwise: download the desktop app)."""
+    from ..services.site_mode import web_simulation_enabled
+    return jsonify({
+        "success": True,
+        "data": {"web_simulation_enabled": web_simulation_enabled()},
+    })
+
+
 @settings_bp.route("/social", methods=["GET"])
 def get_social_links():
     """Return current social link URLs. Empty string means the icon is hidden."""
