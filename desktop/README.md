@@ -21,7 +21,9 @@ in `<data>/run/children.json`, so a crashed run's leftovers are reaped on the ne
 | logs | `<data>/logs/{desktop,neo4j,ollama,backend}.log` | same |
 
 Uninstalling on Windows asks whether to delete the data dir (default: keep). A custom
-models folder outside the data dir is never deleted.
+models folder outside the data dir is never deleted. electron-updater keeps a copy of the
+installer (~1.3 GB) in `%LOCALAPPDATA%\futuresreport-desktop-updater` as the base for
+differential updates; uninstalling removes it.
 
 ## Build
 

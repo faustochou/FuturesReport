@@ -24,6 +24,9 @@
 
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    ; electron-updater keeps a copy of the installer here (~1.3 GB) as the base for
+    ; differential updates; it is a cache, not user data.
+    RMDir /r "$LOCALAPPDATA\futuresreport-desktop-updater"
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "要一併刪除 FuturesReport 的資料嗎？（專案、報告、授權、已下載的 AI 模型）$\r$\n$LOCALAPPDATA\FuturesReport$\r$\n$\r$\n選「否」會保留資料，之後重新安裝可以繼續使用。$\r$\n$\r$\nAlso delete your FuturesReport data (projects, reports, licence, downloaded AI models)? Choose No to keep it for a later reinstall." /SD IDNO IDNO frKeepData
       RMDir /r "$LOCALAPPDATA\FuturesReport"
     frKeepData:
