@@ -1,0 +1,26 @@
+{
+  "name": "futuresreport-desktop",
+  "productName": "FuturesReport",
+  "version": "0.1.0",
+  "description": "FuturesReport offline desktop edition",
+  "author": "Nexora",
+  "license": "AGPL-3.0-only",
+  "homepage": "https://report.nexorasocial.net",
+  "repository": "https://github.com/faustochou/FuturesReport",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "icons": "node scripts/make-icons.mjs",
+    "bundle": "node scripts/bundle-runtime.mjs",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --arm64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

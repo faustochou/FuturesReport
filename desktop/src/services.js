@@ -1,0 +1,286 @@
+'use strict'
+/**
+ * The three local services the app runs, started in order:
+ *   1. Neo4j Community (graph store) on the bundled Temurin JRE
+ *   2. Ollama (local LLM + embeddings)
+ *   3. the Flask backend on the bundled Python, which also serves the desktop frontend
+ * Everything listens on 127.0.0.1 only, on ports picked at random for each launch.
+ */
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const { spawnSync } = require('node:child_process')
+const { IS_WIN, ensureDir } = require('./paths')
+const { freePort, httpOk, Child, waitFor } = require('./processes')
+
+const LICENSE_SERVER_URL = 'https://report.nexorasocial.net'
+const SETTINGS_FILE = 'desktop_settings.json'
+
+// Variables from the user's own shell that would silently change how a bundled
+// runtime behaves (another Python, another JVM, a server-mode database...).
+const ENV_DENY = [/^PYTHON/, /^VIRTUAL_ENV$/, /^CONDA_/, /^UV_/, /^JAVA_HOME$/, /^_?JAVA_(TOOL_)?OPTIONS$/,
+  /^JDK_JAVA_OPTIONS$/, /^NEO4J_/, /^OLLAMA_/, /^FLASK_/, /^LLM_/, /^REPORT_LLM_/, /^DATABASE_URL$/,
+  /^GRAPH_BACKEND$/, /^FALKORDB_/, /^APP_MODE$/, /^DESKTOP_/, /^LICENSE_/, /^FRONTEND_DIST_DIR$/,
+  /^UPLOAD_FOLDER$/, /^USER_DATA_/, /^SECRET_KEY$/, /^LOCAL_/, /^REDIS/, /^CELERY/]
+
+function baseEnv(extra) {
+  const env = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    if (!ENV_DENY.some((re) => re.test(k.toUpperCase()))) env[k] = v
+  }
+  return { ...env, ...extra }
+}
+
+/** A secret kept in the data dir, created on first use (Neo4j password, Flask SECRET_KEY). */
+function persistentSecret(file) {
+  try {
+    const value = fs.readFileSync(file, 'utf8').trim()
+    if (value) return value
+  } catch {}
+  const value = crypto.randomBytes(24).toString('hex')
+  ensureDir(path.dirname(file))
+  fs.writeFileSync(file, value, { mode: 0o600 })
+  return value
+}
+
+function readSettings(dataDir) {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(dataDir, SETTINGS_FILE), 'utf8'))
+    return data && typeof data === 'object' ? data : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The Ollama-relevant part of desktop_settings.json, with defaults applied. */
+function ollamaSettings(dataDir) {
+  const s = readSettings(dataDir)
+  const parallel = parseInt(s.ollama_num_parallel, 10)
+  return {
+    modelsDir: (typeof s.models_dir === 'string' && path.isAbsolute(s.models_dir))
+      ? s.models_dir : path.join(dataDir, 'models'),
+    numParallel: Number.isFinite(parallel) && parallel >= 1 && parallel <= 8 ? parallel : 2,
+  }
+}
+
+const fwd = (p) => p.replace(/\\/g, '/')
+
+class Services {
+  constructor({ rt, dataDir, logsDir, registry, onCrash, log }) {
+    this.rt = rt
+    this.dataDir = dataDir
+    this.logsDir = logsDir
+    this.registry = registry
+    this.log = log
+    this.ports = {}
+    const mk = (name) => new Child(name, { logsDir, registry, onExit: (code, sig) => onCrash(name, code, sig) })
+    this.neo4j = mk('neo4j')
+    this.ollama = mk('ollama')
+    this.backend = mk('backend')
+    this.ollamaConfig = null
+  }
+
+  checkRuntime() {
+    const missing = ['python', 'ollama', 'java'].filter((k) => !fs.existsSync(this.rt[k]))
+    for (const dir of ['backendDir', 'neo4jHome', 'frontendDist']) {
+      if (!fs.existsSync(this.rt[dir])) missing.push(dir)
+    }
+    if (missing.length) throw new Error(`Bundled runtime is incomplete (missing: ${missing.join(', ')})`)
+  }
+
+  // ---------------------------------------------------------------- Neo4j
+
+  neo4jPaths() {
+    const root = path.join(this.dataDir, 'neo4j')
+    return {
+      root,
+      conf: path.join(root, 'conf'),
+      data: path.join(root, 'data'),
+      logs: path.join(root, 'logs'),
+      run: path.join(root, 'run'),
+      import: path.join(root, 'import'),
+      password: path.join(root, 'password.txt'),
+    }
+  }
+
+  writeNeo4jConf(p, bolt, httpPort) {
+    ensureDir(p.conf)
+    // Logging config files have to live next to neo4j.conf.
+    for (const f of fs.readdirSync(path.join(this.rt.neo4jHome, 'conf'))) {
+      if (f.endsWith('.xml')) fs.copyFileSync(path.join(this.rt.neo4jHome, 'conf', f), path.join(p.conf, f))
+    }
+    const jvm = [
+      '-XX:+UseG1GC', '-XX:-OmitStackTraceInFastThrow', '-XX:+UnlockExperimentalVMOptions',
+      '-XX:+TrustFinalNonStaticFields', '-XX:+DisableExplicitGC', '-Djdk.nio.maxCachedBufferSize=1024',
+      '-Dio.netty.tryReflectionSetAccessible=true', '-Djdk.tls.ephemeralDHKeySize=2048',
+      '-Djdk.tls.rejectClientInitiatedRenegotiation=true', '-XX:FlightRecorderOptions=stackdepth=256',
+      '-XX:+UnlockDiagnosticVMOptions', '-XX:+DebugNonSafepoints',
+      '--add-opens=java.base/java.nio=ALL-UNNAMED', '--add-opens=java.base/java.io=ALL-UNNAMED',
+      '--add-opens=java.base/sun.nio.ch=ALL-UNNAMED', '--enable-native-access=ALL-UNNAMED',
+      '-Dlog4j2.disable.jmx=true', '-Dlog4j.layout.jsonTemplate.maxStringLength=32768',
+    ]
+    const conf = [
+      '# Generated by FuturesReport on every launch; edits are overwritten.',
+      `server.directories.data=${fwd(p.data)}`,
+      `server.directories.logs=${fwd(p.logs)}`,
+      `server.directories.run=${fwd(p.run)}`,
+      `server.directories.import=${fwd(p.import)}`,
+      `server.directories.plugins=${fwd(path.join(this.rt.neo4jHome, 'plugins'))}`,
+      `server.directories.licenses=${fwd(path.join(this.rt.neo4jHome, 'licenses'))}`,
+      'server.default_listen_address=127.0.0.1',
+      'server.default_advertised_address=127.0.0.1',
+      'server.bolt.enabled=true',
+      `server.bolt.listen_address=127.0.0.1:${bolt}`,
+      'server.http.enabled=true',
+      `server.http.listen_address=127.0.0.1:${httpPort}`,
+      'server.https.enabled=false',
+      'server.memory.heap.initial_size=256m',
+      'server.memory.heap.max_size=512m',
+      'server.memory.pagecache.size=256m',
+      'db.tx_log.rotation.retention_policy=1 days 512M',
+      'dbms.usage_report.enabled=false',
+      ...jvm.map((o) => `server.jvm.additional=${o}`),
+      '',
+    ]
+    fs.writeFileSync(path.join(p.conf, 'neo4j.conf'), conf.join('\n'))
+    return jvm
+  }
+
+  neo4jClasspath(p) {
+    const sep = IS_WIN ? ';' : ':'
+    return [path.join(p.conf, '*'), path.join(this.rt.neo4jHome, 'lib', '*'),
+      path.join(this.rt.neo4jHome, 'plugins', '*')].join(sep)
+  }
+
+  neo4jEnv(p) {
+    return baseEnv({ JAVA_HOME: this.rt.javaHome, NEO4J_HOME: this.rt.neo4jHome, NEO4J_CONF: p.conf })
+  }
+
+  async startNeo4j() {
+    const p = this.neo4jPaths()
+    for (const d of [p.data, p.logs, p.run, p.import]) ensureDir(d)
+    if (fs.existsSync(path.join(p.data, 'databases', 'system')) && !fs.existsSync(p.password)) {
+      throw new Error(`The Neo4j password file is missing (${p.password}). Restore it, or delete ${p.data} to start a new empty graph store.`)
+    }
+    const bolt = await freePort()
+    const httpPort = await freePort()
+    const jvm = this.writeNeo4jConf(p, bolt, httpPort)
+    const firstRun = !fs.existsSync(path.join(p.data, 'databases', 'system'))
+    const password = persistentSecret(p.password)
+    if (firstRun) {
+      // Only applied when the system database is created, i.e. on the very first start.
+      const res = spawnSync(this.rt.java, ['-cp', this.neo4jClasspath(p), 'org.neo4j.cli.AdminTool',
+        'dbms', 'set-initial-password', password],
+      { env: this.neo4jEnv(p), windowsHide: true, encoding: 'utf8' })
+      fs.appendFileSync(path.join(this.logsDir, 'neo4j.log'),
+        `set-initial-password exit=${res.status}\n${(res.stdout || '').replace(password, '***')}${res.stderr || ''}\n`)
+      if (res.status !== 0) throw new Error('Could not initialise the Neo4j password')
+    }
+    const args = ['-cp', this.neo4jClasspath(p), ...jvm, '-Dfile.encoding=UTF-8', '-Xms256m', '-Xmx512m',
+      'org.neo4j.server.CommunityEntryPoint', `--home-dir=${this.rt.neo4jHome}`,
+      `--config-dir=${p.conf}`, '--console-mode']
+    this.neo4j.start(this.rt.java, args, { env: this.neo4jEnv(p), cwd: this.rt.neo4jHome })
+    this.ports.neo4jBolt = bolt
+    this.ports.neo4jHttp = httpPort
+    this.neo4jPassword = password
+    return waitFor(() => httpOk(`http://127.0.0.1:${httpPort}/`), {
+      child: this.neo4j, timeoutMs: 120000, label: 'Neo4j',
+    })
+  }
+
+  // --------------------------------------------------------------- Ollama
+
+  async startOllama() {
+    if (!this.ports.ollama) this.ports.ollama = await freePort()
+    const cfg = ollamaSettings(this.dataDir)
+    ensureDir(cfg.modelsDir)
+    const env = baseEnv({
+      OLLAMA_HOST: `127.0.0.1:${this.ports.ollama}`,
+      OLLAMA_MODELS: cfg.modelsDir,
+      OLLAMA_FLASH_ATTENTION: '1',
+      OLLAMA_KV_CACHE_TYPE: 'q8_0',
+      OLLAMA_CONTEXT_LENGTH: '8192',
+      OLLAMA_NUM_PARALLEL: String(cfg.numParallel),
+      OLLAMA_MAX_LOADED_MODELS: '2',
+    })
+    this.ollamaConfig = cfg
+    this.ollama.start(this.rt.ollama, ['serve'], { env, cwd: path.dirname(this.rt.ollama) })
+    return waitFor(() => httpOk(`http://127.0.0.1:${this.ports.ollama}/api/version`), {
+      child: this.ollama, timeoutMs: 60000, label: 'Ollama',
+    })
+  }
+
+  /** Restart Ollama on the same port if models_dir / ollama_num_parallel changed. */
+  async reloadOllamaIfChanged() {
+    if (!this.ollamaConfig) return false
+    const next = ollamaSettings(this.dataDir)
+    if (next.modelsDir === this.ollamaConfig.modelsDir && next.numParallel === this.ollamaConfig.numParallel) {
+      return false
+    }
+    this.log(`Ollama settings changed (${JSON.stringify(next)}), restarting Ollama`)
+    await this.ollama.stop()
+    await this.startOllama()
+    return true
+  }
+
+  // -------------------------------------------------------------- backend
+
+  licensePublicKey() {
+    try { return fs.readFileSync(this.rt.licensePublicKey, 'utf8').trim() } catch { return '' }
+  }
+
+  async startBackend() {
+    const port = await freePort()
+    this.ports.backend = port
+    const pathSep = IS_WIN ? ';' : ':'
+    const pythonBin = IS_WIN ? this.rt.pythonDir : path.join(this.rt.pythonDir, 'bin')
+    const env = baseEnv({
+      PATH: `${pythonBin}${pathSep}${process.env.PATH || ''}`,
+      APP_MODE: 'desktop',
+      DESKTOP_DATA_DIR: this.dataDir,
+      USER_DATA_DIR: this.dataDir,
+      UPLOAD_FOLDER: path.join(this.dataDir, 'uploads'),
+      LICENSE_PUBLIC_KEY: this.licensePublicKey(),
+      LICENSE_SERVER_URL,
+      GRAPH_BACKEND: 'neo4j',
+      NEO4J_URI: `bolt://127.0.0.1:${this.ports.neo4jBolt}`,
+      NEO4J_USER: 'neo4j',
+      NEO4J_PASSWORD: this.neo4jPassword,
+      LOCAL_LLM_BASE_URL: `http://127.0.0.1:${this.ports.ollama}/v1`,
+      FRONTEND_DIST_DIR: this.rt.frontendDist,
+      FLASK_HOST: '127.0.0.1',
+      FLASK_PORT: String(port),
+      FLASK_DEBUG: 'False',
+      SECRET_KEY: persistentSecret(path.join(this.dataDir, 'secret_key.txt')),
+      HF_HOME: path.join(this.dataDir, 'cache', 'huggingface'),
+      PYTHONUTF8: '1',
+      PYTHONIOENCODING: 'utf-8',
+      PYTHONNOUSERSITE: '1',
+      // Bytecode is precompiled at build time; never write into the (signed) app bundle.
+      PYTHONDONTWRITEBYTECODE: '1',
+    })
+    // -s: no user site-packages, -B: no .pyc writes, -X utf8: UTF-8 mode on every OS.
+    this.backend.start(this.rt.python, ['-s', '-B', '-X', 'utf8', path.join(this.rt.backendDir, 'run.py')],
+      { env, cwd: this.rt.backendDir })
+    return waitFor(() => httpOk(`http://127.0.0.1:${port}/health`), {
+      child: this.backend, timeoutMs: 180000, label: 'Backend',
+    })
+  }
+
+  get backendUrl() {
+    return `http://127.0.0.1:${this.ports.backend}`
+  }
+
+  async stopAll() {
+    // Reverse start order: the backend first so it never sees its stores vanish mid-request.
+    await this.backend.stop()
+    await this.ollama.stop()
+    await this.neo4j.stop()
+  }
+
+  logTail(name) {
+    return this[name] ? this[name].tail() : ''
+  }
+}
+
+module.exports = { Services, ollamaSettings, SETTINGS_FILE }

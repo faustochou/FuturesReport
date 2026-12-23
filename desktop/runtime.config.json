@@ -1,0 +1,59 @@
+{
+  "$comment": "Pinned versions of every third-party runtime bundled into the desktop app. Change a version here and nowhere else; sha256 values come from each project's published checksum file.",
+  "python": {
+    "version": "3.11.18",
+    "release": "20261215",
+    "targets": {
+      "win-x64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+        "sha256": "6d08094757f2f7a0dc7bd6f64bdbd4cab2210c4ba203344cd496b1d506c0379e"
+      },
+      "mac-arm64": {
+        "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "4532afc17efb9c01267f8ff8e691b5cbd7479e5dfa77c8987043c8d6124af2c8"
+      }
+    }
+  },
+  "ollama": {
+    "version": "0.40.20",
+    "$comment_gpu": "Windows: GPU backend folders under lib/ollama to keep. cuda_v12 (~1.2 GB) is left out to stay under the NSIS 2 GB limit; cuda_v13 covers current NVIDIA drivers and vulkan covers AMD/Intel/older NVIDIA. Everything else (CPU backends) is always kept.",
+    "windows_gpu_libs": ["cuda_v13", "vulkan"],
+    "targets": {
+      "win-x64": {
+        "url": "https://github.com/ollama/ollama/releases/download/v0.40.20/ollama-windows-amd64.zip",
+        "sha256": "e91d32dfb9555f1cd4873047fa4fb4f46d477f8439b473bf4b36fbe40229ae95"
+      },
+      "mac-arm64": {
+        "url": "https://github.com/ollama/ollama/releases/download/v0.40.20/ollama-darwin.tgz",
+        "sha256": "67fb8a3df48a0ebf7467c4d1fc25907ba83b9baa31db9954776d6940e7b427b0"
+      }
+    }
+  },
+  "neo4j": {
+    "version": "5.26.34",
+    "targets": {
+      "win-x64": {
+        "url": "https://dist.neo4j.org/neo4j-community-5.26.34-windows.zip",
+        "sha256": "b9e110ca379b06fde84baac0f0ae31ae2453d6c314e0f474f98253736beefd25"
+      },
+      "mac-arm64": {
+        "url": "https://dist.neo4j.org/neo4j-community-5.26.34-unix.tar.gz",
+        "sha256": "a7dff070b505b1df7508df50b13bf15fe523cf7e0d2e344618e88be61b01a9eb"
+      }
+    }
+  },
+  "jre": {
+    "vendor": "Eclipse Temurin",
+    "version": "21.0.13.1+2",
+    "targets": {
+      "win-x64": {
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip",
+        "sha256": "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1"
+      },
+      "mac-arm64": {
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_aarch64_mac_hotspot_21.0.13.1_2.tar.gz",
+        "sha256": "848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260"
+      }
+    }
+  }
+}

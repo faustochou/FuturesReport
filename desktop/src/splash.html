@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>FuturesReport</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+    background: #0f172a; color: #e2e8f0; display: flex; flex-direction: column;
+    justify-content: center; align-items: center; -webkit-app-region: drag; user-select: none;
+  }
+  .mark { width: 56px; height: 56px; border-radius: 14px; background: #1e3a8a; display: flex;
+    align-items: flex-end; justify-content: center; gap: 5px; padding: 12px; box-sizing: border-box; }
+  .mark i { display: block; width: 7px; background: #f8fafc; border-radius: 2px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 18px 0 4px; letter-spacing: .3px; }
+  p { margin: 0; font-size: 13px; color: #94a3b8; min-height: 18px; }
+  .bar { width: 280px; height: 4px; background: #1e293b; border-radius: 2px; margin-top: 22px; overflow: hidden; }
+  .bar div { height: 100%; width: 4%; background: #60a5fa; transition: width .4s ease; }
+  small { position: absolute; bottom: 14px; font-size: 11px; color: #475569; }
+</style>
+</head>
+<body>
+  <div class="mark"><i style="height:12px"></i><i style="height:20px"></i><i style="height:30px"></i></div>
+  <h1>FuturesReport</h1>
+  <p id="text">&nbsp;</p>
+  <div class="bar"><div id="fill"></div></div>
+  <small id="hint"></small>
+<script>
+  const lang = new URLSearchParams(location.search).get('lang') || 'en'
+  const hints = {
+    'zh-TW': '第一次啟動需要準備資料庫，可能要多等一下。',
+    zh: '第一次启动需要准备数据库，可能要多等一下。',
+    en: 'The first start prepares the database and can take a little longer.',
+  }
+  document.getElementById('hint').textContent = hints[lang] || hints.en
+  window.futuresDesktop.onProgress(({ step, total, text }) => {
+    document.getElementById('text').textContent = text
+    document.getElementById('fill').style.width = `${Math.round((step - 0.5) / total * 100)}%`
+  })
+</script>
+</body>
+</html>

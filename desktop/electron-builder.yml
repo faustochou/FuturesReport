@@ -1,0 +1,80 @@
+# electron-builder config for the FuturesReport desktop app.
+# Run `node scripts/bundle-runtime.mjs` first: it fills build/stage/, which becomes the
+# app's resources/ folder (Python + backend, frontend, Ollama, Neo4j, JRE).
+appId: net.nexorasocial.futuresreport
+productName: FuturesReport
+copyright: Copyright © 2026 Nexora · AGPL-3.0
+
+directories:
+  output: dist
+  buildResources: assets
+
+files:
+  - src/**/*
+  - assets/icon.png
+  - assets/tray.png
+  - assets/trayTemplate*.png
+  - package.json
+
+extraResources:
+  - from: build/stage
+    to: .
+    filter: ["**/*", "!requirements.lock.txt"]
+  - from: resources/license-public-key.txt
+    to: license-public-key.txt
+  - from: resources/SOURCE-CODE.txt
+    to: SOURCE-CODE.txt
+  - from: ../LICENSE
+    to: LICENSE-FuturesReport.txt
+
+asar: true
+# The runtime is ~2 GB unpacked; "normal" keeps build time sane with little size cost.
+compression: normal
+
+publish:
+  provider: generic
+  url: https://report.nexorasocial.net/downloads/desktop/
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/icon.png
+  artifactName: FuturesReport-Setup-${version}-x64.${ext}
+  # Signing happens automatically when CSC_LINK / CSC_KEY_PASSWORD (or WIN_CSC_*) are set.
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: FuturesReport
+  deleteAppDataOnUninstall: false
+  include: assets/installer.nsh
+  installerLanguages: [zh_TW, en_US, zh_CN]
+  multiLanguageInstaller: true
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+    # electron-updater on macOS installs from the zip.
+    - target: zip
+      arch: [arm64]
+  icon: assets/icon.png
+  category: public.app-category.productivity
+  minimumSystemVersion: "13.0"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: assets/entitlements.mac.plist
+  entitlementsInherit: assets/entitlements.mac.plist
+  artifactName: FuturesReport-${version}-arm64.${ext}
+  # Signing: CSC_LINK / CSC_KEY_PASSWORD (Developer ID Application). Notarization is
+  # switched on by the release workflow (-c.mac.notarize=true) only when the
+  # APPLE_API_KEY / APPLE_API_KEY_ID / APPLE_API_ISSUER secrets exist.
+  notarize: false
+
+dmg:
+  artifactName: FuturesReport-${version}-arm64.${ext}

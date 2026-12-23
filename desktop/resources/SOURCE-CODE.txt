@@ -1,0 +1,21 @@
+FuturesReport desktop edition
+=============================
+
+FuturesReport is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License version 3 (AGPL-3.0), see
+LICENSE-FuturesReport.txt next to this file.
+
+The complete corresponding source code of this program, including the desktop shell
+and the build scripts used to produce this installer, is available at:
+
+    https://github.com/faustochou/FuturesReport
+
+The same link is in the app under Help > Source code and in the tray menu.
+
+Bundled third-party software (each under its own licence, see its folder):
+  - Python (python-build-standalone)  python/        PSF License and others
+  - Python packages from backend/uv.lock python/Lib*/site-packages  various
+  - Ollama                             ollama/        MIT
+  - Neo4j Community Edition            neo4j/         GPL-3.0
+  - Eclipse Temurin JRE                jre/           GPL-2.0 with Classpath Exception
+  - Electron                           (app shell)    MIT

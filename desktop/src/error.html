@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>FuturesReport</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+    margin: 0; padding: 28px 32px; color: #0f172a; background: #f8fafc; }
+  h1 { font-size: 20px; margin: 0 0 8px; color: #b91c1c; }
+  .detail { font-size: 14px; margin: 0 0 18px; line-height: 1.5; }
+  .help { font-size: 13px; color: #475569; line-height: 1.6; margin: 0 0 14px; }
+  pre { background: #0f172a; color: #e2e8f0; font-size: 11.5px; padding: 12px; border-radius: 6px;
+    max-height: 230px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  .actions { margin-top: 18px; display: flex; gap: 10px; }
+  button { font: inherit; font-size: 14px; padding: 8px 16px; border-radius: 6px; border: 1px solid #cbd5e1;
+    background: #fff; cursor: pointer; }
+  button.primary { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+  code { font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1 id="title"></h1>
+  <p class="detail" id="detail"></p>
+  <p class="help" id="help"></p>
+  <pre id="log" hidden></pre>
+  <div class="actions">
+    <button class="primary" id="restart"></button>
+    <button id="logs"></button>
+    <button id="quit"></button>
+  </div>
+<script>
+  const data = JSON.parse(new URLSearchParams(location.search).get('data') || '{}')
+  const L = {
+    'zh-TW': { help: '常見原因：防毒軟體擋住了內建的服務、磁碟空間不足，或記憶體不足（至少需要 16 GB）。重新啟動通常就能解決；若問題持續，請把記錄檔資料夾裡的檔案寄給我們。',
+      restart: '重新啟動', logs: '開啟記錄檔', quit: '結束', folder: '記錄檔位置' },
+    zh: { help: '常见原因：杀毒软件拦截了内置服务、磁盘空间不足，或内存不足（至少需要 16 GB）。重新启动通常就能解决；若问题持续，请把日志文件夹里的文件发给我们。',
+      restart: '重新启动', logs: '打开日志', quit: '退出', folder: '日志位置' },
+    en: { help: 'Common causes: antivirus software blocking a bundled service, a full disk, or too little memory (16 GB is the minimum). Restarting usually helps; if it keeps happening, send us the files in the logs folder.',
+      restart: 'Restart', logs: 'Open logs', quit: 'Quit', folder: 'Logs folder' },
+  }[data.lang] || null
+  const s = L || { help: '', restart: 'Restart', logs: 'Open logs', quit: 'Quit', folder: 'Logs folder' }
+  document.getElementById('title').textContent = data.title || 'Error'
+  document.getElementById('detail').textContent = data.detail || ''
+  document.getElementById('help').textContent = `${s.help} ${s.folder}: ${data.logsDir || ''}`
+  if (data.log) {
+    const pre = document.getElementById('log')
+    pre.textContent = data.log
+    pre.hidden = false
+    pre.scrollTop = pre.scrollHeight
+  }
+  for (const id of ['restart', 'logs', 'quit']) document.getElementById(id).textContent = s[id]
+  document.getElementById('restart').onclick = () => window.futuresDesktop.restart()
+  document.getElementById('logs').onclick = () => window.futuresDesktop.openLogs()
+  document.getElementById('quit').onclick = () => window.futuresDesktop.quit()
+</script>
+</body>
+</html>
